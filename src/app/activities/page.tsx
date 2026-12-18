@@ -11,10 +11,13 @@ import {
   AlertCircle,
   CheckCircle2,
   Trash2,
+  Paperclip,
+  X,
 } from 'lucide-react';
 import { Modal } from '@/components/Modal';
+import { AttachmentItem } from '@/components/AttachmentPanel';
 import { useAuth } from '@/components/AuthContext';
-import { ACTIVITY_TYPES, formatDate, getActivityTypeLabel } from '@/lib/constants';
+import { ACTIVITY_TYPES, formatDate, formatFileSize, getActivityTypeLabel } from '@/lib/constants';
 
 interface Activity {
   id: string;
@@ -28,6 +31,7 @@ interface Activity {
   account?: { id: string; name: string } | null;
   opportunity?: { id: string; name: string } | null;
   owner?: { id: string; name: string } | null;
+  attachments?: AttachmentItem[];
 }
 
 interface OptionItem {
@@ -66,13 +70,15 @@ export default function ActivitiesPage() {
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
 
-  // AI assist state
+  // AI assist & attachments state
   const [aiText, setAiText] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiEvaluated, setAiEvaluated] = useState(false);
   const [aiMode, setAiMode] = useState<'gemini' | 'heuristic' | null>(null);
   const [aiFilledFields, setAiFilledFields] = useState<Set<string>>(new Set());
   const [aiFileName, setAiFileName] = useState('');
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [saving, setSaving] = useState(false);
 
   const [form, setForm] = useState({
     type: 'VISIT',
@@ -125,6 +131,7 @@ export default function ActivitiesPage() {
     setAiMode(null);
     setAiFilledFields(new Set());
     setAiFileName('');
+    setPendingFiles([]);
   };
 
   const openModal = (withSample = false) => {
@@ -166,6 +173,10 @@ export default function ActivitiesPage() {
     if (!file) return;
     setAiLoading(true);
     try {
+      // Automatically queue the uploaded document as an attachment to save alongside the activity
+      setPendingFiles((prev) =>
+        prev.some((f) => f.name === file.name && f.size === file.size) ? prev : [...prev, file]
+      );
       const fd = new FormData();
       fd.append('file', file);
       const res = await fetch('/api/ai/extract-activity', {
@@ -249,15 +260,29 @@ export default function ActivitiesPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch('/api/activities', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(form),
-    });
-    if (res.ok) {
-      setModalOpen(false);
-      resetForm();
-      loadData();
+    setSaving(true);
+    try {
+      const res = await fetch('/api/activities', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(form),
+      });
+      if (res.ok) {
+        const created = await res.json();
+        for (const f of pendingFiles) {
+          const fd = new FormData();
+          fd.append('file', f);
+          fd.append('activityId', created.id);
+          if (form.accountId) fd.append('accountId', form.accountId);
+          if (form.opportunityId) fd.append('opportunityId', form.opportunityId);
+          await fetch('/api/attachments', { method: 'POST', body: fd });
+        }
+        setModalOpen(false);
+        resetForm();
+        loadData();
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -384,6 +409,23 @@ export default function ActivitiesPage() {
               <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600 leading-relaxed">
                 {a.description}
               </p>
+            )}
+            {a.attachments && a.attachments.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5">
+                {a.attachments.map((att) => (
+                  <a
+                    key={att.id}
+                    href={`/api/attachments/${att.id}/download?inline=1`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-[#0b5cab] hover:bg-blue-50"
+                  >
+                    <Paperclip className="h-3.5 w-3.5 shrink-0" />
+                    <span>{att.fileName}</span>
+                    <span className="text-[10px] text-slate-400">({formatFileSize(att.size)})</span>
+                  </a>
+                ))}
+              </div>
             )}
           </div>
         ))}
@@ -636,6 +678,58 @@ export default function ActivitiesPage() {
                   className={getFieldClass('description')}
                 />
               </div>
+
+              <div className="sm:col-span-2 space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <Paperclip className="h-3.5 w-3.5 text-[#0b5cab]" />
+                    商談資料・添付ファイル ({pendingFiles.length})
+                  </span>
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                    <Plus className="h-3.5 w-3.5" />
+                    ファイルを追加
+                    <input
+                      type="file"
+                      multiple
+                      onChange={(e) => {
+                        const files = Array.from(e.target.files || []);
+                        if (files.length > 0) {
+                          setPendingFiles((prev) => [...prev, ...files]);
+                        }
+                        e.target.value = '';
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+                {pendingFiles.length === 0 ? (
+                  <p className="text-[11px] text-slate-400">
+                    PDF・PowerPoint・Excel・Word・画像などを複数添付できます（AI自動入力で読み込んだ原本ファイルも自動で追加されます）
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {pendingFiles.map((f, idx) => (
+                      <span
+                        key={`${f.name}-${idx}`}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700"
+                      >
+                        <Paperclip className="h-3 w-3 text-slate-400" />
+                        <span className="max-w-[200px] truncate">{f.name}</span>
+                        <span className="text-[10px] text-slate-400">({formatFileSize(f.size)})</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingFiles((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="text-slate-400 hover:text-rose-600"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -647,9 +741,10 @@ export default function ActivitiesPage() {
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-[#0b5cab] px-4 py-2 text-sm font-medium text-white hover:bg-[#084887]"
+                disabled={saving}
+                className="rounded-lg bg-[#0b5cab] px-4 py-2 text-sm font-medium text-white hover:bg-[#084887] disabled:opacity-50"
               >
-                保存する
+                {saving ? '保存中...' : '保存する'}
               </button>
             </div>
           </form>

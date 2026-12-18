@@ -5,10 +5,12 @@ import { getStageMeta } from '@/lib/constants';
 export async function GET(request: NextRequest) {
   const q = request.nextUrl.searchParams.get('q')?.trim();
   const stage = request.nextUrl.searchParams.get('stage');
+  const dealType = request.nextUrl.searchParams.get('dealType');
 
   const opportunities = await prisma.opportunity.findMany({
     where: {
       ...(stage && stage !== 'ALL' ? { stage } : {}),
+      ...(dealType && dealType !== 'ALL' ? { dealType } : {}),
       ...(q
         ? {
             OR: [
@@ -22,7 +24,7 @@ export async function GET(request: NextRequest) {
     include: {
       account: true,
       owner: true,
-      _count: { select: { activities: true, quotes: true } },
+      _count: { select: { activities: true, quotes: true, attachments: true } },
     },
     orderBy: { updatedAt: 'desc' },
   });
@@ -43,6 +45,7 @@ export async function POST(request: NextRequest) {
       name: body.name,
       accountId: body.accountId,
       ownerId: body.ownerId || null,
+      dealType: body.dealType || 'SPOT',
       stage,
       probability:
         body.probability !== undefined && body.probability !== ''
@@ -52,6 +55,15 @@ export async function POST(request: NextRequest) {
       currency: body.currency || 'JPY',
       closeDate: body.closeDate ? new Date(body.closeDate) : null,
       rank: body.rank || 'B',
+      monthlyVisitTarget:
+        body.monthlyVisitTarget !== undefined && body.monthlyVisitTarget !== ''
+          ? Number(body.monthlyVisitTarget)
+          : null,
+      massProdStartMonth: body.massProdStartMonth || null,
+      annualVolume:
+        body.annualVolume !== undefined && body.annualVolume !== ''
+          ? Number(body.annualVolume)
+          : null,
       competitor: body.competitor || null,
       nextStep: body.nextStep || null,
       nextActionDate: body.nextActionDate ? new Date(body.nextActionDate) : null,

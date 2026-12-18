@@ -13,6 +13,7 @@ interface Account {
   industry?: string | null;
   phone?: string | null;
   rank: string;
+  monthlyVisitTarget?: number | null;
   parentAccount?: { id: string; name: string } | null;
   owner?: { id: string; name: string } | null;
   _count: { contacts: number; opportunities: number; childAccounts: number };
@@ -36,6 +37,7 @@ export default function AccountsPage() {
     phone: '',
     address: '',
     rank: 'B',
+    monthlyVisitTarget: '',
     parentAccountId: '',
     ownerId: '',
     description: '',
@@ -72,6 +74,7 @@ export default function AccountsPage() {
         phone: '',
         address: '',
         rank: 'B',
+        monthlyVisitTarget: '',
         parentAccountId: '',
         ownerId: '',
         description: '',
@@ -86,7 +89,7 @@ export default function AccountsPage() {
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900">取引先管理</h1>
           <p className="text-sm text-slate-500">
-            グループ階層（親取引先）・顧客ランク・関連商談や担当者を360度で一元管理
+            グループ階層（親取引先）・顧客ランク・月間目標訪問回数・関連資料を一元管理
           </p>
         </div>
         <button
@@ -123,6 +126,7 @@ export default function AccountsPage() {
                 <th className="px-4 py-3 font-medium">親グループ</th>
                 <th className="px-4 py-3 font-medium">業種</th>
                 <th className="px-4 py-3 font-medium">ランク</th>
+                <th className="px-4 py-3 font-medium text-right">月間目標訪問</th>
                 <th className="px-4 py-3 font-medium text-right">担当者 / 商談</th>
                 <th className="px-4 py-3 font-medium">主幹担当</th>
               </tr>
@@ -130,13 +134,15 @@ export default function AccountsPage() {
             <tbody className="divide-y divide-slate-100">
               {accounts.map((acc) => (
                 <tr key={acc.id} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-3 font-mono text-xs text-slate-500">{acc.code}</td>
+                  <td className="px-4 py-3 whitespace-nowrap font-mono text-xs text-slate-500">
+                    {acc.code}
+                  </td>
                   <td className="px-4 py-3">
                     <Link
                       href={`/accounts/${acc.id}`}
                       className="inline-flex items-center gap-2 font-medium text-slate-900 hover:text-[#0b5cab]"
                     >
-                      <Building2 className="h-4 w-4 text-slate-400" />
+                      <Building2 className="h-4 w-4 text-slate-400 shrink-0" />
                       <div>
                         <div>{acc.name}</div>
                         {acc.nameEn && <div className="text-xs text-slate-400">{acc.nameEn}</div>}
@@ -170,10 +176,15 @@ export default function AccountsPage() {
                       {acc.rank}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-right text-xs text-slate-600">
+                  <td className="px-4 py-3 whitespace-nowrap text-right text-xs text-slate-600">
+                    {acc.monthlyVisitTarget ? `月 ${acc.monthlyVisitTarget} 回` : '—'}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap text-right text-xs text-slate-600">
                     {acc._count.contacts}名 / {acc._count.opportunities}件
                   </td>
-                  <td className="px-4 py-3 text-xs text-slate-600">{acc.owner?.name ?? '—'}</td>
+                  <td className="px-4 py-3 whitespace-nowrap text-xs text-slate-600">
+                    {acc.owner?.name ?? '—'}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -221,6 +232,20 @@ export default function AccountsPage() {
                 <option value="B">B（標準）</option>
                 <option value="C">C（一般）</option>
               </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                月間目標訪問回数（回/月）
+              </label>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                placeholder="例: 2"
+                value={form.monthlyVisitTarget}
+                onChange={(e) => setForm({ ...form, monthlyVisitTarget: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
+              />
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">親取引先（グループ）</label>

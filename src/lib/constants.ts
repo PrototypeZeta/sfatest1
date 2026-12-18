@@ -7,6 +7,12 @@ export const OPPORTUNITY_STAGES = [
   { key: 'CLOSED_LOST', label: '失注', probability: 0, color: '#dc2626' },
 ] as const;
 
+export const DEAL_TYPES = [
+  { key: 'SPOT', label: '単発案件', badgeClass: 'bg-slate-100 text-slate-700' },
+  { key: 'MASS_PRODUCTION', label: '量産化案件', badgeClass: 'bg-indigo-50 text-indigo-700' },
+  { key: 'RECURRING', label: '継続・契約案件', badgeClass: 'bg-teal-50 text-teal-700' },
+] as const;
+
 export const LEAD_STATUSES = [
   { key: 'NEW', label: '新規' },
   { key: 'CONTACTED', label: 'アプローチ中' },
@@ -45,6 +51,16 @@ export function getStageMeta(stage: string) {
       label: stage,
       probability: 0,
       color: '#64748b',
+    }
+  );
+}
+
+export function getDealTypeMeta(dealType?: string | null) {
+  return (
+    DEAL_TYPES.find((d) => d.key === dealType) ?? {
+      key: 'SPOT',
+      label: '単発案件',
+      badgeClass: 'bg-slate-100 text-slate-700',
     }
   );
 }
@@ -89,4 +105,10 @@ export function formatDate(date: string | Date | null | undefined) {
     month: '2-digit',
     day: '2-digit',
   });
+}
+
+export function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }

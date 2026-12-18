@@ -6,7 +6,56 @@ const prisma = new PrismaClient();
 async function main() {
   const existingUsers = await prisma.user.count();
   if (existingUsers > 0) {
-    console.log(`Database already has ${existingUsers} users. Skipping seed.`);
+    // Backfill newly introduced columns on seeded demo records without touching user data
+    await prisma.account.updateMany({
+      where: { code: 'ACC-1001', monthlyVisitTarget: null },
+      data: { monthlyVisitTarget: 2 },
+    });
+    await prisma.account.updateMany({
+      where: { code: 'ACC-1002', monthlyVisitTarget: null },
+      data: { monthlyVisitTarget: 4 },
+    });
+    await prisma.account.updateMany({
+      where: { code: 'ACC-1003', monthlyVisitTarget: null },
+      data: { monthlyVisitTarget: 2 },
+    });
+    await prisma.account.updateMany({
+      where: { code: 'ACC-1004', monthlyVisitTarget: null },
+      data: { monthlyVisitTarget: 1 },
+    });
+    await prisma.opportunity.updateMany({
+      where: { code: 'OPP-2026-001', monthlyVisitTarget: null },
+      data: {
+        dealType: 'MASS_PRODUCTION',
+        monthlyVisitTarget: 4,
+        massProdStartMonth: '2027-04',
+        annualVolume: 120000,
+      },
+    });
+    await prisma.opportunity.updateMany({
+      where: { code: 'OPP-2026-002', monthlyVisitTarget: null },
+      data: {
+        dealType: 'SPOT',
+        monthlyVisitTarget: 2,
+      },
+    });
+    await prisma.opportunity.updateMany({
+      where: { code: 'OPP-2026-003', monthlyVisitTarget: null },
+      data: {
+        dealType: 'RECURRING',
+        monthlyVisitTarget: 1,
+      },
+    });
+    await prisma.opportunity.updateMany({
+      where: { code: 'OPP-2026-004', monthlyVisitTarget: null },
+      data: {
+        dealType: 'MASS_PRODUCTION',
+        monthlyVisitTarget: 2,
+        massProdStartMonth: '2027-09',
+        annualVolume: 45000,
+      },
+    });
+    console.log(`Database already has ${existingUsers} users. Applied non-destructive backfill.`);
     return;
   }
 

@@ -18,7 +18,15 @@ export async function GET(request: NextRequest) {
           }
         : {}),
     },
-    include: { account: true, opportunity: true, owner: true },
+    include: {
+      account: true,
+      opportunity: true,
+      owner: true,
+      attachments: {
+        include: { uploadedBy: { select: { id: true, name: true } } },
+        orderBy: { createdAt: 'desc' },
+      },
+    },
     orderBy: { activityDate: 'desc' },
   });
 

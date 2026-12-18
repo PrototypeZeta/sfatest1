@@ -15,8 +15,15 @@ export async function GET(
       childAccounts: true,
       contacts: { orderBy: [{ isKeyPerson: 'desc' }, { createdAt: 'desc' }] },
       opportunities: { include: { owner: true }, orderBy: { updatedAt: 'desc' } },
-      activities: { include: { owner: true, opportunity: true }, orderBy: { activityDate: 'desc' } },
+      activities: {
+        include: { owner: true, opportunity: true, attachments: true },
+        orderBy: { activityDate: 'desc' },
+      },
       quotes: { include: { items: true, opportunity: true }, orderBy: { issueDate: 'desc' } },
+      attachments: {
+        include: { uploadedBy: { select: { id: true, name: true } } },
+        orderBy: { createdAt: 'desc' },
+      },
     },
   });
 
@@ -40,6 +47,14 @@ export async function PATCH(
       ...(body.nameEn !== undefined ? { nameEn: body.nameEn || null } : {}),
       ...(body.industry !== undefined ? { industry: body.industry || null } : {}),
       ...(body.rank !== undefined ? { rank: body.rank } : {}),
+      ...(body.monthlyVisitTarget !== undefined
+        ? {
+            monthlyVisitTarget:
+              body.monthlyVisitTarget !== '' && body.monthlyVisitTarget !== null
+                ? Number(body.monthlyVisitTarget)
+                : null,
+          }
+        : {}),
       ...(body.phone !== undefined ? { phone: body.phone || null } : {}),
       ...(body.website !== undefined ? { website: body.website || null } : {}),
       ...(body.address !== undefined ? { address: body.address || null } : {}),

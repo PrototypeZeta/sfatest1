@@ -13,8 +13,18 @@ export async function GET(
     include: {
       account: { include: { contacts: true } },
       owner: true,
-      activities: { include: { owner: true }, orderBy: { activityDate: 'desc' } },
+      activities: {
+        include: {
+          owner: true,
+          attachments: { include: { uploadedBy: { select: { id: true, name: true } } } },
+        },
+        orderBy: { activityDate: 'desc' },
+      },
       quotes: { include: { items: true }, orderBy: { issueDate: 'desc' } },
+      attachments: {
+        include: { uploadedBy: { select: { id: true, name: true } } },
+        orderBy: { createdAt: 'desc' },
+      },
     },
   });
 
@@ -40,10 +50,30 @@ export async function PATCH(
     where: { id },
     data: {
       ...(body.name !== undefined ? { name: body.name } : {}),
+      ...(body.dealType !== undefined ? { dealType: body.dealType } : {}),
       ...(body.stage !== undefined ? { stage: body.stage } : {}),
       ...(probability !== undefined ? { probability } : {}),
       ...(body.amount !== undefined ? { amount: Number(body.amount) } : {}),
       ...(body.rank !== undefined ? { rank: body.rank } : {}),
+      ...(body.monthlyVisitTarget !== undefined
+        ? {
+            monthlyVisitTarget:
+              body.monthlyVisitTarget !== '' && body.monthlyVisitTarget !== null
+                ? Number(body.monthlyVisitTarget)
+                : null,
+          }
+        : {}),
+      ...(body.massProdStartMonth !== undefined
+        ? { massProdStartMonth: body.massProdStartMonth || null }
+        : {}),
+      ...(body.annualVolume !== undefined
+        ? {
+            annualVolume:
+              body.annualVolume !== '' && body.annualVolume !== null
+                ? Number(body.annualVolume)
+                : null,
+          }
+        : {}),
       ...(body.competitor !== undefined ? { competitor: body.competitor || null } : {}),
       ...(body.nextStep !== undefined ? { nextStep: body.nextStep || null } : {}),
       ...(body.closeDate !== undefined

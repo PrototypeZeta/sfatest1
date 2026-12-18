@@ -43,6 +43,10 @@ export async function POST(request: NextRequest) {
       employeeCount: body.employeeCount ? Number(body.employeeCount) : null,
       annualRevenue: body.annualRevenue ? Number(body.annualRevenue) : null,
       rank: body.rank || 'B',
+      monthlyVisitTarget:
+        body.monthlyVisitTarget !== undefined && body.monthlyVisitTarget !== ''
+          ? Number(body.monthlyVisitTarget)
+          : null,
       description: body.description || null,
       parentAccountId: body.parentAccountId || null,
       ownerId: body.ownerId || null,

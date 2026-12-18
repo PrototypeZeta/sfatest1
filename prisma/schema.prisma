@@ -25,33 +25,36 @@ model User {
   leads         Lead[]
   opportunities Opportunity[]
   activities    Activity[]
+  attachments   Attachment[]
 }
 
 model Account {
-  id              String        @id @default(cuid())
-  code            String        @unique
-  name            String
-  nameEn          String?
-  industry        String?
-  website         String?
-  phone           String?
-  address         String?
-  employeeCount   Int?
-  annualRevenue   Float?
-  rank            String        @default("B") // S, A, B, C
-  description     String?
-  parentAccountId String?
-  parentAccount   Account?      @relation("AccountHierarchy", fields: [parentAccountId], references: [id])
-  childAccounts   Account[]     @relation("AccountHierarchy")
-  ownerId         String?
-  owner           User?         @relation(fields: [ownerId], references: [id])
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  id                 String        @id @default(cuid())
+  code               String        @unique
+  name               String
+  nameEn             String?
+  industry           String?
+  website            String?
+  phone              String?
+  address            String?
+  employeeCount      Int?
+  annualRevenue      Float?
+  rank               String        @default("B") // S, A, B, C
+  monthlyVisitTarget Float?        // 月間目標訪問回数（例: 2.0, 0.5）
+  description        String?
+  parentAccountId    String?
+  parentAccount      Account?      @relation("AccountHierarchy", fields: [parentAccountId], references: [id])
+  childAccounts      Account[]     @relation("AccountHierarchy")
+  ownerId            String?
+  owner              User?         @relation(fields: [ownerId], references: [id])
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
 
   contacts      Contact[]
   opportunities Opportunity[]
   activities    Activity[]
   quotes        Quote[]
+  attachments   Attachment[]
 }
 
 model Contact {
@@ -94,28 +97,33 @@ model Lead {
 }
 
 model Opportunity {
-  id              String    @id @default(cuid())
-  code            String    @unique
-  name            String
-  accountId       String
-  account         Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  ownerId         String?
-  owner           User?     @relation(fields: [ownerId], references: [id])
-  stage           String    @default("QUALIFICATION") // QUALIFICATION, DISCOVERY, PROPOSAL, NEGOTIATION, CLOSED_WON, CLOSED_LOST
-  probability     Int       @default(20)
-  amount          Float     @default(0)
-  currency        String    @default("JPY")
-  closeDate       DateTime?
-  rank            String    @default("B") // A, B, C, D
-  competitor      String?
-  nextStep        String?
-  nextActionDate  DateTime?
-  description     String?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  id                 String    @id @default(cuid())
+  code               String    @unique
+  name               String
+  accountId          String
+  account            Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  ownerId            String?
+  owner              User?     @relation(fields: [ownerId], references: [id])
+  dealType           String    @default("SPOT") // SPOT (単発), MASS_PRODUCTION (量産化), RECURRING (継続・契約)
+  stage              String    @default("QUALIFICATION")
+  probability        Int       @default(20)
+  amount             Float     @default(0)
+  currency           String    @default("JPY")
+  closeDate          DateTime?
+  rank               String    @default("B") // A, B, C, D
+  monthlyVisitTarget Float?    // 月間目標訪問回数
+  massProdStartMonth String?   // 量産開始年月 (YYYY-MM)
+  annualVolume       Int?      // 年間予定数量
+  competitor         String?
+  nextStep           String?
+  nextActionDate     DateTime?
+  description        String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
-  activities Activity[]
-  quotes     Quote[]
+  activities  Activity[]
+  quotes      Quote[]
+  attachments Attachment[]
 }
 
 model Activity {
@@ -136,6 +144,26 @@ model Activity {
   owner          User?        @relation(fields: [ownerId], references: [id])
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
+
+  attachments Attachment[]
+}
+
+model Attachment {
+  id            String       @id @default(cuid())
+  fileName      String
+  mimeType      String
+  size          Int
+  blobPath      String
+  blobUrl       String
+  accountId     String?
+  account       Account?     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  opportunityId String?
+  opportunity   Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  activityId    String?
+  activity      Activity?    @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  uploadedById  String?
+  uploadedBy    User?        @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime     @default(now())
 }
 
 model Product {
@@ -156,21 +184,21 @@ model Product {
 }
 
 model Quote {
-  id            String      @id @default(cuid())
-  quoteNumber   String      @unique
+  id            String       @id @default(cuid())
+  quoteNumber   String       @unique
   title         String
-  status        String      @default("DRAFT") // DRAFT, PRESENTED, ACCEPTED, REJECTED
-  issueDate     DateTime    @default(now())
+  status        String       @default("DRAFT") // DRAFT, PRESENTED, ACCEPTED, REJECTED
+  issueDate     DateTime     @default(now())
   validUntil    DateTime?
-  totalAmount   Float       @default(0)
-  currency      String      @default("JPY")
+  totalAmount   Float        @default(0)
+  currency      String       @default("JPY")
   notes         String?
   accountId     String
-  account       Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account       Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
   opportunityId String?
   opportunity   Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
 
   items QuoteItem[]
 }

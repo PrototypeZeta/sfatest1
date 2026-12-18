@@ -3,13 +3,25 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Building2, Globe, Phone, MapPin, Star, Pencil, Trash2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  Building2,
+  Globe,
+  Phone,
+  MapPin,
+  Star,
+  Pencil,
+  Trash2,
+  Target,
+} from 'lucide-react';
 import { Modal } from '@/components/Modal';
+import { AttachmentPanel, AttachmentItem } from '@/components/AttachmentPanel';
 import { useAuth } from '@/components/AuthContext';
 import {
   formatCurrency,
   formatDate,
   getActivityTypeLabel,
+  getDealTypeMeta,
   getQuoteStatusLabel,
   getStageMeta,
 } from '@/lib/constants';
@@ -24,6 +36,7 @@ interface AccountDetail {
   phone?: string | null;
   address?: string | null;
   rank: string;
+  monthlyVisitTarget?: number | null;
   description?: string | null;
   parentAccount?: { id: string; name: string } | null;
   childAccounts: Array<{ id: string; code: string; name: string }>;
@@ -42,6 +55,7 @@ interface AccountDetail {
     id: string;
     code: string;
     name: string;
+    dealType?: string;
     stage: string;
     amount: number;
     closeDate?: string | null;
@@ -63,6 +77,7 @@ interface AccountDetail {
     totalAmount: number;
     issueDate: string;
   }>;
+  attachments: AttachmentItem[];
 }
 
 export default function AccountDetailPage() {
@@ -70,15 +85,16 @@ export default function AccountDetailPage() {
   const router = useRouter();
   const { canDelete } = useAuth();
   const [account, setAccount] = useState<AccountDetail | null>(null);
-  const [tab, setTab] = useState<'opportunities' | 'contacts' | 'activities' | 'quotes'>(
-    'opportunities'
-  );
+  const [tab, setTab] = useState<
+    'opportunities' | 'contacts' | 'activities' | 'quotes' | 'attachments'
+  >('opportunities');
   const [editOpen, setEditOpen] = useState(false);
   const [editForm, setEditForm] = useState({
     name: '',
     nameEn: '',
     industry: '',
     rank: 'B',
+    monthlyVisitTarget: '',
     phone: '',
     website: '',
     address: '',
@@ -96,6 +112,10 @@ export default function AccountDetailPage() {
         nameEn: data.nameEn ?? '',
         industry: data.industry ?? '',
         rank: data.rank,
+        monthlyVisitTarget:
+          data.monthlyVisitTarget !== null && data.monthlyVisitTarget !== undefined
+            ? String(data.monthlyVisitTarget)
+            : '',
         phone: data.phone ?? '',
         website: data.website ?? '',
         address: data.address ?? '',
@@ -123,7 +143,10 @@ export default function AccountDetailPage() {
   };
 
   const handleDelete = async () => {
-    if (!account || !confirm(`取引先「${account.name}」を削除しますか？関連する商談・担当者も削除されます。`))
+    if (
+      !account ||
+      !confirm(`取引先「${account.name}」を削除しますか？関連する商談・担当者も削除されます。`)
+    )
       return;
     const res = await fetch(`/api/accounts/${account.id}`, { method: 'DELETE' });
     if (res.ok) {
@@ -137,6 +160,16 @@ export default function AccountDetailPage() {
   if (!account) {
     return <div className="p-8 text-center text-sm text-slate-500">読み込み中...</div>;
   }
+
+  const now = new Date();
+  const thisMonthVisits = account.activities.filter((a) => {
+    const d = new Date(a.activityDate);
+    return (
+      (a.type === 'VISIT' || a.type === 'ONLINE') &&
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth()
+    );
+  }).length;
 
   return (
     <div className="space-y-5">
@@ -191,6 +224,13 @@ export default function AccountDetailPage() {
 
           <div className="flex flex-wrap gap-6 text-xs">
             <div>
+              <div className="text-slate-400">今月訪問 / 目標</div>
+              <div className="mt-0.5 inline-flex items-center gap-1 font-semibold text-slate-800">
+                <Target className="h-3.5 w-3.5 text-[#0b5cab]" />
+                {thisMonthVisits} / {account.monthlyVisitTarget ?? '—'} 回
+              </div>
+            </div>
+            <div>
               <div className="text-slate-400">業種</div>
               <div className="mt-0.5 font-medium text-slate-800">{account.industry ?? '—'}</div>
             </div>
@@ -243,18 +283,19 @@ export default function AccountDetailPage() {
 
       {/* Related Tabs */}
       <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-        <div className="flex border-b border-slate-200 px-4">
+        <div className="flex overflow-x-auto border-b border-slate-200 px-4">
           {[
             { key: 'opportunities', label: `商談 (${account.opportunities.length})` },
             { key: 'contacts', label: `取引先責任者 (${account.contacts.length})` },
             { key: 'activities', label: `活動履歴 (${account.activities.length})` },
             { key: 'quotes', label: `見積り (${account.quotes.length})` },
+            { key: 'attachments', label: `添付資料 (${(account.attachments || []).length})` },
           ].map((t) => (
             <button
               key={t.key}
               type="button"
               onClick={() => setTab(t.key as typeof tab)}
-              className={`border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
+              className={`whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
                 tab === t.key
                   ? 'border-[#0b5cab] text-[#0b5cab]'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -273,16 +314,22 @@ export default function AccountDetailPage() {
               ) : (
                 account.opportunities.map((opp) => {
                   const st = getStageMeta(opp.stage);
+                  const dt = getDealTypeMeta(opp.dealType);
                   return (
-                    <div key={opp.id} className="flex items-center justify-between py-3">
+                    <div key={opp.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                       <div>
-                        <Link
-                          href={`/opportunities/${opp.id}`}
-                          className="font-medium text-slate-900 hover:text-[#0b5cab]"
-                        >
-                          {opp.name}
-                        </Link>
-                        <div className="text-xs text-slate-400">
+                        <div className="flex items-center gap-2">
+                          <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${dt.badgeClass}`}>
+                            {dt.label}
+                          </span>
+                          <Link
+                            href={`/opportunities/${opp.id}`}
+                            className="font-medium text-slate-900 hover:text-[#0b5cab]"
+                          >
+                            {opp.name}
+                          </Link>
+                        </div>
+                        <div className="mt-0.5 text-xs text-slate-400">
                           {opp.code} ・ 完了予定 {formatDate(opp.closeDate)}
                         </div>
                       </div>
@@ -377,6 +424,15 @@ export default function AccountDetailPage() {
               )}
             </div>
           )}
+
+          {tab === 'attachments' && (
+            <AttachmentPanel
+              attachments={account.attachments || []}
+              accountId={account.id}
+              onChanged={loadAccount}
+              title="取引先関連資料・添付ファイル"
+            />
+          )}
         </div>
       </div>
 
@@ -423,6 +479,19 @@ export default function AccountDetailPage() {
               </select>
             </div>
             <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                月間目標訪問回数（回/月）
+              </label>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                value={editForm.monthlyVisitTarget}
+                onChange={(e) => setEditForm({ ...editForm, monthlyVisitTarget: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">電話番号</label>
               <input
                 value={editForm.phone}
@@ -430,7 +499,7 @@ export default function AccountDetailPage() {
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
-            <div>
+            <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-medium text-slate-700">Webサイト</label>
               <input
                 value={editForm.website}

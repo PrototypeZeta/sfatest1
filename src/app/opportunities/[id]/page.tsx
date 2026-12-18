@@ -3,15 +3,27 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Check, Briefcase, Plus, Pencil, Trash2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Briefcase,
+  Plus,
+  Pencil,
+  Trash2,
+  Paperclip,
+  Target,
+} from 'lucide-react';
 import { Modal } from '@/components/Modal';
+import { AttachmentPanel, AttachmentItem } from '@/components/AttachmentPanel';
 import { useAuth } from '@/components/AuthContext';
 import {
   OPPORTUNITY_STAGES,
+  DEAL_TYPES,
   ACTIVITY_TYPES,
   formatCurrency,
   formatDate,
   getActivityTypeLabel,
+  getDealTypeMeta,
   getQuoteStatusLabel,
 } from '@/lib/constants';
 
@@ -19,11 +31,15 @@ interface OppDetail {
   id: string;
   code: string;
   name: string;
+  dealType: string;
   stage: string;
   probability: number;
   amount: number;
   closeDate?: string | null;
   rank: string;
+  monthlyVisitTarget?: number | null;
+  massProdStartMonth?: string | null;
+  annualVolume?: number | null;
   competitor?: string | null;
   nextStep?: string | null;
   description?: string | null;
@@ -37,6 +53,7 @@ interface OppDetail {
     activityDate: string;
     attendees?: string | null;
     owner?: { name: string } | null;
+    attachments?: AttachmentItem[];
   }>;
   quotes: Array<{
     id: string;
@@ -46,6 +63,7 @@ interface OppDetail {
     totalAmount: number;
     issueDate: string;
   }>;
+  attachments: AttachmentItem[];
 }
 
 export default function OpportunityDetailPage() {
@@ -56,9 +74,13 @@ export default function OpportunityDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [editForm, setEditForm] = useState({
     name: '',
+    dealType: 'SPOT',
     amount: '',
     probability: '',
     rank: 'B',
+    monthlyVisitTarget: '',
+    massProdStartMonth: '',
+    annualVolume: '',
     closeDate: '',
     competitor: '',
     nextStep: '',
@@ -71,6 +93,7 @@ export default function OpportunityDetailPage() {
     attendees: '',
     nextActionDate: '',
   });
+  const [actFiles, setActFiles] = useState<File[]>([]);
   const [savingAct, setSavingAct] = useState(false);
 
   const loadOpp = useCallback(async () => {
@@ -81,9 +104,19 @@ export default function OpportunityDetailPage() {
       setOpp(data);
       setEditForm({
         name: data.name,
+        dealType: data.dealType || 'SPOT',
         amount: String(data.amount),
         probability: String(data.probability),
         rank: data.rank,
+        monthlyVisitTarget:
+          data.monthlyVisitTarget !== null && data.monthlyVisitTarget !== undefined
+            ? String(data.monthlyVisitTarget)
+            : '',
+        massProdStartMonth: data.massProdStartMonth ?? '',
+        annualVolume:
+          data.annualVolume !== null && data.annualVolume !== undefined
+            ? String(data.annualVolume)
+            : '',
         closeDate: data.closeDate ? new Date(data.closeDate).toISOString().slice(0, 10) : '',
         competitor: data.competitor ?? '',
         nextStep: data.nextStep ?? '',
@@ -147,6 +180,15 @@ export default function OpportunityDetailPage() {
         }),
       });
       if (res.ok) {
+        const createdAct = await res.json();
+        for (const f of actFiles) {
+          const fd = new FormData();
+          fd.append('file', f);
+          fd.append('accountId', opp.account.id);
+          fd.append('opportunityId', opp.id);
+          fd.append('activityId', createdAct.id);
+          await fetch('/api/attachments', { method: 'POST', body: fd });
+        }
         setActForm({
           type: 'VISIT',
           subject: '',
@@ -154,6 +196,7 @@ export default function OpportunityDetailPage() {
           attendees: '',
           nextActionDate: '',
         });
+        setActFiles([]);
         loadOpp();
       }
     } finally {
@@ -166,6 +209,18 @@ export default function OpportunityDetailPage() {
   }
 
   const currentStageIndex = OPPORTUNITY_STAGES.findIndex((s) => s.key === opp.stage);
+  const dealMeta = getDealTypeMeta(opp.dealType);
+
+  // Calculate this month's visit/online meetings count vs monthlyVisitTarget
+  const now = new Date();
+  const thisMonthVisits = opp.activities.filter((a) => {
+    const d = new Date(a.activityDate);
+    return (
+      (a.type === 'VISIT' || a.type === 'ONLINE') &&
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth()
+    );
+  }).length;
 
   return (
     <div className="space-y-5">
@@ -207,8 +262,11 @@ export default function OpportunityDetailPage() {
               <Briefcase className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-xs text-slate-400">{opp.code}</span>
+                <span className={`rounded px-2 py-0.5 text-xs font-semibold ${dealMeta.badgeClass}`}>
+                  {dealMeta.label}
+                </span>
                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700">
                   Rank {opp.rank}
                 </span>
@@ -233,6 +291,13 @@ export default function OpportunityDetailPage() {
             <div>
               <div className="text-xs text-slate-400">確度</div>
               <div className="mt-0.5 text-lg font-bold text-[#0b5cab]">{opp.probability}%</div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-400">今月訪問 / 目標</div>
+              <div className="mt-0.5 inline-flex items-center gap-1 text-sm font-semibold text-slate-800">
+                <Target className="h-3.5 w-3.5 text-[#0b5cab]" />
+                {thisMonthVisits} / {opp.monthlyVisitTarget ?? '—'} 回
+              </div>
             </div>
             <div>
               <div className="text-xs text-slate-400">完了予定日</div>
@@ -285,6 +350,32 @@ export default function OpportunityDetailPage() {
             <h2 className="mb-3 text-sm font-semibold text-slate-900">商談詳細情報</h2>
             <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 text-sm">
               <div>
+                <dt className="text-xs text-slate-400">案件区分</dt>
+                <dd className="mt-0.5 font-medium text-slate-800">{dealMeta.label}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-400">月間目標訪問回数</dt>
+                <dd className="mt-0.5 font-medium text-slate-800">
+                  {opp.monthlyVisitTarget ? `月 ${opp.monthlyVisitTarget} 回（今月実績: ${thisMonthVisits}回）` : '未設定'}
+                </dd>
+              </div>
+              {opp.dealType === 'MASS_PRODUCTION' && (
+                <>
+                  <div>
+                    <dt className="text-xs text-slate-400">量産開始年月</dt>
+                    <dd className="mt-0.5 font-medium text-indigo-700">
+                      {opp.massProdStartMonth || '未設定'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-slate-400">年間予定数量</dt>
+                    <dd className="mt-0.5 font-medium text-indigo-700">
+                      {opp.annualVolume ? `${opp.annualVolume.toLocaleString()} 台/個` : '未設定'}
+                    </dd>
+                  </div>
+                </>
+              )}
+              <div>
                 <dt className="text-xs text-slate-400">主担当</dt>
                 <dd className="mt-0.5 font-medium text-slate-800">{opp.owner?.name ?? '—'}</dd>
               </div>
@@ -304,6 +395,15 @@ export default function OpportunityDetailPage() {
               </div>
             </dl>
           </section>
+
+          {/* Attachments Section */}
+          <AttachmentPanel
+            attachments={opp.attachments || []}
+            accountId={opp.account.id}
+            opportunityId={opp.id}
+            onChanged={loadOpp}
+            title="商談資料・添付ファイル"
+          />
 
           <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
             <div className="mb-3 flex items-center justify-between">
@@ -385,6 +485,27 @@ export default function OpportunityDetailPage() {
                 placeholder="商談内容・詳細レポート..."
                 className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-[#0b5cab] focus:outline-none"
               />
+              <div className="flex items-center justify-between gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100">
+                  <Paperclip className="h-3.5 w-3.5 text-slate-500" />
+                  {actFiles.length > 0 ? `${actFiles.length}件の資料を添付` : '商談資料を添付'}
+                  <input
+                    type="file"
+                    multiple
+                    onChange={(e) => setActFiles(Array.from(e.target.files || []))}
+                    className="hidden"
+                  />
+                </label>
+                {actFiles.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActFiles([])}
+                    className="text-xs text-slate-400 hover:text-rose-600"
+                  >
+                    クリア
+                  </button>
+                )}
+              </div>
               <button
                 type="submit"
                 disabled={savingAct}
@@ -421,6 +542,22 @@ export default function OpportunityDetailPage() {
                         {a.description}
                       </p>
                     )}
+                    {a.attachments && a.attachments.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {a.attachments.map((att) => (
+                          <a
+                            key={att.id}
+                            href={`/api/attachments/${att.id}/download?inline=1`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-[#0b5cab] hover:bg-blue-100"
+                          >
+                            <Paperclip className="h-3 w-3" />
+                            {att.fileName}
+                          </a>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))
               )}
@@ -430,7 +567,12 @@ export default function OpportunityDetailPage() {
       </div>
 
       {/* Edit Opportunity Modal */}
-      <Modal open={editOpen} onClose={() => setEditOpen(false)} title="商談詳細の編集">
+      <Modal
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        title="商談詳細の編集"
+        maxWidthClass="max-w-2xl"
+      >
         <form onSubmit={handleEditSave} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
@@ -442,6 +584,62 @@ export default function OpportunityDetailPage() {
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">案件区分</label>
+              <select
+                value={editForm.dealType}
+                onChange={(e) => setEditForm({ ...editForm, dealType: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              >
+                {DEAL_TYPES.map((d) => (
+                  <option key={d.key} value={d.key}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                月間目標訪問回数（回/月）
+              </label>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                value={editForm.monthlyVisitTarget}
+                onChange={(e) => setEditForm({ ...editForm, monthlyVisitTarget: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            {editForm.dealType === 'MASS_PRODUCTION' && (
+              <>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-indigo-700">
+                    量産開始年月
+                  </label>
+                  <input
+                    type="month"
+                    value={editForm.massProdStartMonth}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, massProdStartMonth: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-indigo-300 bg-indigo-50/30 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-indigo-700">
+                    年間予定数量
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editForm.annualVolume}
+                    onChange={(e) => setEditForm({ ...editForm, annualVolume: e.target.value })}
+                    className="w-full rounded-lg border border-indigo-300 bg-indigo-50/30 px-3 py-2 text-sm"
+                  />
+                </div>
+              </>
+            )}
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">見込金額（円）</label>
               <input
