@@ -1,9 +1,11 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import { ArrowLeft, Building2, Globe, Phone, MapPin, Star } from 'lucide-react';
+import { useParams, useRouter } from 'next/navigation';
+import { ArrowLeft, Building2, Globe, Phone, MapPin, Star, Pencil, Trash2 } from 'lucide-react';
+import { Modal } from '@/components/Modal';
+import { useAuth } from '@/components/AuthContext';
 import {
   formatCurrency,
   formatDate,
@@ -65,17 +67,72 @@ interface AccountDetail {
 
 export default function AccountDetailPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
+  const { canDelete } = useAuth();
   const [account, setAccount] = useState<AccountDetail | null>(null);
   const [tab, setTab] = useState<'opportunities' | 'contacts' | 'activities' | 'quotes'>(
     'opportunities'
   );
+  const [editOpen, setEditOpen] = useState(false);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    nameEn: '',
+    industry: '',
+    rank: 'B',
+    phone: '',
+    website: '',
+    address: '',
+    description: '',
+  });
+
+  const loadAccount = useCallback(async () => {
+    if (!params?.id) return;
+    const res = await fetch(`/api/accounts/${params.id}`);
+    if (res.ok) {
+      const data: AccountDetail = await res.json();
+      setAccount(data);
+      setEditForm({
+        name: data.name,
+        nameEn: data.nameEn ?? '',
+        industry: data.industry ?? '',
+        rank: data.rank,
+        phone: data.phone ?? '',
+        website: data.website ?? '',
+        address: data.address ?? '',
+        description: data.description ?? '',
+      });
+    }
+  }, [params?.id]);
 
   useEffect(() => {
-    if (!params?.id) return;
-    fetch(`/api/accounts/${params.id}`)
-      .then((res) => res.json())
-      .then((data) => setAccount(data));
-  }, [params?.id]);
+    loadAccount();
+  }, [loadAccount]);
+
+  const handleEditSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!account) return;
+    const res = await fetch(`/api/accounts/${account.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(editForm),
+    });
+    if (res.ok) {
+      setEditOpen(false);
+      loadAccount();
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!account || !confirm(`取引先「${account.name}」を削除しますか？関連する商談・担当者も削除されます。`))
+      return;
+    const res = await fetch(`/api/accounts/${account.id}`, { method: 'DELETE' });
+    if (res.ok) {
+      router.push('/accounts');
+    } else {
+      const data = await res.json().catch(() => ({}));
+      alert(data.error || '削除に失敗しました');
+    }
+  };
 
   if (!account) {
     return <div className="p-8 text-center text-sm text-slate-500">読み込み中...</div>;
@@ -83,15 +140,37 @@ export default function AccountDetailPage() {
 
   return (
     <div className="space-y-5">
-      <Link
-        href="/accounts"
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        取引先一覧に戻る
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link
+          href="/accounts"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          取引先一覧に戻る
+        </Link>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setEditOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            詳細編集
+          </button>
+          {canDelete && (
+            <button
+              type="button"
+              onClick={handleDelete}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              削除
+            </button>
+          )}
+        </div>
+      </div>
 
-      {/* Salesforce-style Record Highlights Panel */}
+      {/* Record Highlights Panel */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">
@@ -300,6 +379,100 @@ export default function AccountDetailPage() {
           )}
         </div>
       </div>
+
+      {/* Edit Account Modal */}
+      <Modal open={editOpen} onClose={() => setEditOpen(false)} title="取引先情報の編集">
+        <form onSubmit={handleEditSave} className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-700">取引先名 *</label>
+              <input
+                required
+                value={editForm.name}
+                onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-700">英語表記</label>
+              <input
+                value={editForm.nameEn}
+                onChange={(e) => setEditForm({ ...editForm, nameEn: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">業種</label>
+              <input
+                value={editForm.industry}
+                onChange={(e) => setEditForm({ ...editForm, industry: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">ランク</label>
+              <select
+                value={editForm.rank}
+                onChange={(e) => setEditForm({ ...editForm, rank: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              >
+                <option value="S">S（最重点）</option>
+                <option value="A">A（重点）</option>
+                <option value="B">B（標準）</option>
+                <option value="C">C（一般）</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">電話番号</label>
+              <input
+                value={editForm.phone}
+                onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">Webサイト</label>
+              <input
+                value={editForm.website}
+                onChange={(e) => setEditForm({ ...editForm, website: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-700">住所</label>
+              <input
+                value={editForm.address}
+                onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-700">概要・メモ</label>
+              <textarea
+                rows={3}
+                value={editForm.description}
+                onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setEditOpen(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
+            >
+              キャンセル
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#0b5cab] px-4 py-2 text-sm font-medium text-white hover:bg-[#084887]"
+            >
+              保存する
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

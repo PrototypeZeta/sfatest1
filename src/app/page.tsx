@@ -16,6 +16,7 @@ import {
   getActivityTypeLabel,
   getStageMeta,
 } from '@/lib/constants';
+import { useI18n } from '@/lib/i18n';
 
 interface DashboardData {
   kpi: {
@@ -65,6 +66,7 @@ interface DashboardData {
 }
 
 export default function DashboardPage() {
+  const { t } = useI18n();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -98,17 +100,15 @@ export default function DashboardPage() {
       {/* Page Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">営業ダッシュボード</h1>
-          <p className="text-sm text-slate-500">
-            パイプライン状況・ステージ別推移・担当者別パフォーマンスをリアルタイムに集計
-          </p>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">{t('dashboard.title')}</h1>
+          <p className="text-sm text-slate-500">{t('dashboard.subtitle')}</p>
         </div>
         <div className="flex items-center gap-2">
           <Link
             href="/opportunities"
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b5cab] px-3.5 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-[#084887]"
           >
-            商談パイプラインを見る
+            {t('dashboard.viewPipeline')}
             <ArrowUpRight className="h-4 w-4" />
           </Link>
         </div>
@@ -118,7 +118,9 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">進行中パイプライン総額</span>
+            <span className="text-xs font-medium text-slate-500">
+              {t('dashboard.kpi.openPipeline')}
+            </span>
             <TrendingUp className="h-4 w-4 text-[#0b5cab]" />
           </div>
           <div className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
@@ -131,7 +133,9 @@ export default function DashboardPage() {
 
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">加重予測金額（確度考慮）</span>
+            <span className="text-xs font-medium text-slate-500">
+              {t('dashboard.kpi.weighted')}
+            </span>
             <Target className="h-4 w-4 text-amber-600" />
           </div>
           <div className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
@@ -142,7 +146,7 @@ export default function DashboardPage() {
 
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">受注確定金額</span>
+            <span className="text-xs font-medium text-slate-500">{t('dashboard.kpi.won')}</span>
             <CheckCircle2 className="h-4 w-4 text-emerald-600" />
           </div>
           <div className="mt-2 text-2xl font-bold tracking-tight text-emerald-700">
@@ -153,7 +157,9 @@ export default function DashboardPage() {
 
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">アクティブリード / 取引先</span>
+            <span className="text-xs font-medium text-slate-500">
+              {t('dashboard.kpi.leadsAccounts')}
+            </span>
             <Users className="h-4 w-4 text-slate-500" />
           </div>
           <div className="mt-2 text-2xl font-bold tracking-tight text-slate-900">

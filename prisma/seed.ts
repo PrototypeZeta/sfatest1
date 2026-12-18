@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { hashPassword } from '../src/lib/auth';
 
 const prisma = new PrismaClient();
 
@@ -14,14 +15,17 @@ async function main() {
   await prisma.product.deleteMany();
   await prisma.user.deleteMany();
 
-  // Users
+  const defaultPass = hashPassword('password123');
+
+  // Users (ADMIN / MANAGER / SALES)
   const tanaka = await prisma.user.create({
     data: {
       code: 'EMP-001',
       name: '田中 健太',
       email: 'k.tanaka@example-corp.jp',
+      passwordHash: defaultPass,
       department: 'エンタープライズ営業第一部',
-      role: 'MANAGER',
+      role: 'ADMIN',
     },
   });
 
@@ -30,8 +34,9 @@ async function main() {
       code: 'EMP-002',
       name: '佐藤 美咲',
       email: 'm.sato@example-corp.jp',
+      passwordHash: defaultPass,
       department: 'エンタープライズ営業第一部',
-      role: 'SALES',
+      role: 'MANAGER',
     },
   });
 
@@ -40,6 +45,7 @@ async function main() {
       code: 'EMP-003',
       name: '鈴木 大輔',
       email: 'd.suzuki@example-corp.jp',
+      passwordHash: defaultPass,
       department: 'グローバル営業部',
       role: 'SALES',
     },

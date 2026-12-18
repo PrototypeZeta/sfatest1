@@ -12,22 +12,17 @@ import {
   CalendarClock,
   FileText,
   Package,
+  Upload,
+  Shield,
   Search,
   Menu,
   X,
   TrendingUp,
+  LogOut,
+  Globe,
 } from 'lucide-react';
-
-const NAV_ITEMS = [
-  { href: '/', label: 'ダッシュボード', icon: LayoutDashboard },
-  { href: '/leads', label: 'リード', icon: UserPlus },
-  { href: '/accounts', label: '取引先', icon: Building2 },
-  { href: '/contacts', label: '取引先責任者', icon: Users },
-  { href: '/opportunities', label: '商談', icon: Briefcase },
-  { href: '/activities', label: '活動履歴', icon: CalendarClock },
-  { href: '/quotes', label: '見積り', icon: FileText },
-  { href: '/products', label: '製品マスタ', icon: Package },
-];
+import { useAuth } from './AuthContext';
+import { useI18n } from '@/lib/i18n';
 
 interface SearchResult {
   accounts: Array<{ id: string; code: string; name: string; industry?: string }>;
@@ -49,6 +44,9 @@ interface SearchResult {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { user, loading, canManageUsers, logout } = useAuth();
+  const { locale, setLocale, t } = useI18n();
+
   const [mobileOpen, setMobileOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult | null>(null);
@@ -85,6 +83,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(timer);
   }, [query]);
 
+  // Render bare page on /login
+  if (pathname === '/login') {
+    return <>{children}</>;
+  }
+
+  if (loading || !user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#f4f6f9] text-sm text-slate-500">
+        {t('common.loading')}
+      </div>
+    );
+  }
+
+  const navItems = [
+    { href: '/', label: t('nav.dashboard'), icon: LayoutDashboard },
+    { href: '/leads', label: t('nav.leads'), icon: UserPlus },
+    { href: '/accounts', label: t('nav.accounts'), icon: Building2 },
+    { href: '/contacts', label: t('nav.contacts'), icon: Users },
+    { href: '/opportunities', label: t('nav.opportunities'), icon: Briefcase },
+    { href: '/activities', label: t('nav.activities'), icon: CalendarClock },
+    { href: '/quotes', label: t('nav.quotes'), icon: FileText },
+    { href: '/products', label: t('nav.products'), icon: Package },
+    { href: '/import', label: t('nav.import'), icon: Upload },
+    ...(canManageUsers
+      ? [{ href: '/settings/users', label: t('nav.users'), icon: Shield }]
+      : []),
+  ];
+
   const totalHits = results
     ? results.accounts.length +
       results.opportunities.length +
@@ -112,7 +138,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const active = isActive(item.href);
             return (
@@ -126,32 +152,41 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
+                <span className="truncate">{item.label}</span>
               </Link>
             );
           })}
         </nav>
 
-        <div className="border-t border-slate-800 p-4">
+        <div className="border-t border-slate-800 p-4 space-y-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-700 text-xs font-semibold text-white">
-              田中
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-700 text-xs font-semibold text-white">
+              {user.name.slice(0, 2)}
             </div>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-white">田中 健太</p>
-              <p className="truncate text-[11px] text-slate-400">営業第一部 / Manager</p>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-medium text-white">{user.name}</p>
+              <p className="truncate text-[11px] text-slate-400">
+                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                  {user.role}
+                </span>
+              </p>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={logout}
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            {t('auth.logout')}
+          </button>
         </div>
       </aside>
 
       {/* Mobile Sidebar Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-slate-900/50"
-            onClick={() => setMobileOpen(false)}
-          />
+          <div className="fixed inset-0 bg-slate-900/50" onClick={() => setMobileOpen(false)} />
           <aside className="relative z-10 flex w-64 flex-col bg-slate-900 text-slate-200">
             <div className="flex h-14 items-center justify-between px-4 border-b border-slate-800">
               <div className="flex items-center gap-2">
@@ -169,7 +204,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
             <nav className="flex-1 px-3 py-4 space-y-1">
-              {NAV_ITEMS.map((item) => {
+              {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = isActive(item.href);
                 return (
@@ -195,7 +230,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Main Column */}
       <div className="flex flex-1 flex-col lg:pl-60 min-w-0">
-        {/* Global Topbar */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 lg:px-6">
           <div className="flex items-center gap-3 flex-1 max-w-xl">
             <button
@@ -214,7 +248,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onFocus={() => query.trim() && setSearchOpen(true)}
-                placeholder="取引先・商談・担当者・リードを横断検索..."
+                placeholder={t('search.placeholder')}
                 className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0b5cab] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0b5cab]/15"
               />
 
@@ -222,14 +256,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <div className="absolute left-0 right-0 top-full mt-1.5 max-h-96 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg p-2 z-50">
                   {totalHits === 0 ? (
                     <div className="px-3 py-4 text-center text-xs text-slate-500">
-                      一致するレコードが見つかりません
+                      {t('search.empty')}
                     </div>
                   ) : (
                     <div className="space-y-2 text-sm">
                       {results.accounts.length > 0 && (
                         <div>
                           <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                            取引先
+                            {t('nav.accounts')}
                           </div>
                           {results.accounts.map((a) => (
                             <button
@@ -251,7 +285,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       {results.opportunities.length > 0 && (
                         <div>
                           <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                            商談
+                            {t('nav.opportunities')}
                           </div>
                           {results.opportunities.map((o) => (
                             <button
@@ -273,7 +307,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       {results.leads.length > 0 && (
                         <div>
                           <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                            リード
+                            {t('nav.leads')}
                           </div>
                           {results.leads.map((l) => (
                             <button
@@ -301,14 +335,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <span className="hidden sm:inline rounded-md bg-slate-100 px-2.5 py-1 font-medium text-slate-600">
-              FY2026 Q4
-            </span>
+          <div className="flex items-center gap-2.5">
+            {/* JA / EN Language Switcher */}
+            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
+              <Globe className="mx-1.5 h-3.5 w-3.5 text-slate-400" />
+              <button
+                type="button"
+                onClick={() => setLocale('ja')}
+                className={`rounded-md px-2 py-1 font-medium transition-colors ${
+                  locale === 'ja' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                }`}
+              >
+                JA
+              </button>
+              <button
+                type="button"
+                onClick={() => setLocale('en')}
+                className={`rounded-md px-2 py-1 font-medium transition-colors ${
+                  locale === 'en' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                }`}
+              >
+                EN
+              </button>
+            </div>
           </div>
         </header>
 
-        {/* Page Content */}
         <main className="flex-1 p-4 lg:p-6 min-w-0">{children}</main>
       </div>
     </div>

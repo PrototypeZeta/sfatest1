@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getStageMeta } from '@/lib/constants';
+import { canDeleteRecords, getSessionUser } from '@/lib/auth';
 
 export async function GET(
   _request: NextRequest,
@@ -43,15 +44,28 @@ export async function PATCH(
       ...(probability !== undefined ? { probability } : {}),
       ...(body.amount !== undefined ? { amount: Number(body.amount) } : {}),
       ...(body.rank !== undefined ? { rank: body.rank } : {}),
-      ...(body.competitor !== undefined ? { competitor: body.competitor } : {}),
-      ...(body.nextStep !== undefined ? { nextStep: body.nextStep } : {}),
+      ...(body.competitor !== undefined ? { competitor: body.competitor || null } : {}),
+      ...(body.nextStep !== undefined ? { nextStep: body.nextStep || null } : {}),
       ...(body.closeDate !== undefined
         ? { closeDate: body.closeDate ? new Date(body.closeDate) : null }
         : {}),
-      ...(body.description !== undefined ? { description: body.description } : {}),
+      ...(body.description !== undefined ? { description: body.description || null } : {}),
     },
     include: { account: true, owner: true },
   });
 
   return NextResponse.json(updated);
+}
+
+export async function DELETE(
+  _request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const session = await getSessionUser();
+  if (!session || !canDeleteRecords(session.role)) {
+    return NextResponse.json({ error: '削除権限（ADMIN / MANAGER）がありません' }, { status: 403 });
+  }
+  const { id } = await context.params;
+  await prisma.opportunity.delete({ where: { id } });
+  return NextResponse.json({ ok: true });
 }

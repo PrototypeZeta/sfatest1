@@ -12,6 +12,7 @@ model User {
   code         String        @unique
   name         String
   email        String        @unique
+  passwordHash String        @default("")
   department   String
   role         String        @default("SALES") // ADMIN, MANAGER, SALES
   active       Boolean       @default(true)

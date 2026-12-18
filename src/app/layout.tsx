@@ -3,6 +3,8 @@ import type { Metadata } from 'next';
 import { Inter, Noto_Sans_JP } from 'next/font/google';
 import './globals.css';
 import { AppShell } from '@/components/AppShell';
+import { AuthProvider } from '@/components/AuthContext';
+import { I18nProvider } from '@/lib/i18n';
 
 const inter = Inter({
   subsets: ['latin'],
@@ -32,7 +34,11 @@ export default function RootLayout({
     <html lang="ja" className={`${inter.variable} ${notoSansJP.variable}`}>
       <body className="antialiased">
         <Suspense fallback={<div className="min-h-screen bg-[#f4f6f9]" />}>
-          <AppShell>{children}</AppShell>
+          <I18nProvider>
+            <AuthProvider>
+              <AppShell>{children}</AppShell>
+            </AuthProvider>
+          </I18nProvider>
         </Suspense>
       </body>
     </html>

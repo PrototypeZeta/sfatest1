@@ -2,8 +2,10 @@
 
 import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import { ArrowLeft, Check, Briefcase, Plus } from 'lucide-react';
+import { useParams, useRouter } from 'next/navigation';
+import { ArrowLeft, Check, Briefcase, Plus, Pencil, Trash2 } from 'lucide-react';
+import { Modal } from '@/components/Modal';
+import { useAuth } from '@/components/AuthContext';
 import {
   OPPORTUNITY_STAGES,
   ACTIVITY_TYPES,
@@ -48,7 +50,20 @@ interface OppDetail {
 
 export default function OpportunityDetailPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
+  const { canDelete } = useAuth();
   const [opp, setOpp] = useState<OppDetail | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    amount: '',
+    probability: '',
+    rank: 'B',
+    closeDate: '',
+    competitor: '',
+    nextStep: '',
+    description: '',
+  });
   const [actForm, setActForm] = useState({
     type: 'VISIT',
     subject: '',
@@ -61,7 +76,20 @@ export default function OpportunityDetailPage() {
   const loadOpp = useCallback(async () => {
     if (!params?.id) return;
     const res = await fetch(`/api/opportunities/${params.id}`);
-    if (res.ok) setOpp(await res.json());
+    if (res.ok) {
+      const data: OppDetail = await res.json();
+      setOpp(data);
+      setEditForm({
+        name: data.name,
+        amount: String(data.amount),
+        probability: String(data.probability),
+        rank: data.rank,
+        closeDate: data.closeDate ? new Date(data.closeDate).toISOString().slice(0, 10) : '',
+        competitor: data.competitor ?? '',
+        nextStep: data.nextStep ?? '',
+        description: data.description ?? '',
+      });
+    }
   }, [params?.id]);
 
   useEffect(() => {
@@ -76,6 +104,31 @@ export default function OpportunityDetailPage() {
       body: JSON.stringify({ stage: newStage }),
     });
     if (res.ok) loadOpp();
+  };
+
+  const handleEditSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!opp) return;
+    const res = await fetch(`/api/opportunities/${opp.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(editForm),
+    });
+    if (res.ok) {
+      setEditOpen(false);
+      loadOpp();
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!opp || !confirm(`商談「${opp.name}」を削除しますか？この操作は取り消せません。`)) return;
+    const res = await fetch(`/api/opportunities/${opp.id}`, { method: 'DELETE' });
+    if (res.ok) {
+      router.push('/opportunities');
+    } else {
+      const data = await res.json().catch(() => ({}));
+      alert(data.error || '削除に失敗しました');
+    }
   };
 
   const handleLogActivity = async (e: React.FormEvent) => {
@@ -116,13 +169,35 @@ export default function OpportunityDetailPage() {
 
   return (
     <div className="space-y-5">
-      <Link
-        href="/opportunities"
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        商談パイプラインに戻る
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link
+          href="/opportunities"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          商談パイプラインに戻る
+        </Link>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setEditOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            詳細編集
+          </button>
+          {canDelete && (
+            <button
+              type="button"
+              onClick={handleDelete}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              削除
+            </button>
+          )}
+        </div>
+      </div>
 
       {/* Header Highlight */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -205,7 +280,6 @@ export default function OpportunityDetailPage() {
 
       {/* 2-Column Body */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left: Details & Quotes */}
         <div className="lg:col-span-7 space-y-6">
           <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
             <h2 className="mb-3 text-sm font-semibold text-slate-900">商談詳細情報</h2>
@@ -267,7 +341,6 @@ export default function OpportunityDetailPage() {
           </section>
         </div>
 
-        {/* Right: Quick Activity Logger & Timeline */}
         <div className="lg:col-span-5 space-y-6">
           <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
             <h2 className="mb-3 text-sm font-semibold text-slate-900">商談活動をクイック記録</h2>
@@ -355,6 +428,105 @@ export default function OpportunityDetailPage() {
           </section>
         </div>
       </div>
+
+      {/* Edit Opportunity Modal */}
+      <Modal open={editOpen} onClose={() => setEditOpen(false)} title="商談詳細の編集">
+        <form onSubmit={handleEditSave} className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-700">商談名 *</label>
+              <input
+                required
+                value={editForm.name}
+                onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">見込金額（円）</label>
+              <input
+                type="number"
+                value={editForm.amount}
+                onChange={(e) => setEditForm({ ...editForm, amount: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">確度（%）</label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={editForm.probability}
+                onChange={(e) => setEditForm({ ...editForm, probability: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">ランク</label>
+              <select
+                value={editForm.rank}
+                onChange={(e) => setEditForm({ ...editForm, rank: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              >
+                <option value="A">A</option>
+                <option value="B">B</option>
+                <option value="C">C</option>
+                <option value="D">D</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">完了予定日</label>
+              <input
+                type="date"
+                value={editForm.closeDate}
+                onChange={(e) => setEditForm({ ...editForm, closeDate: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-700">競合情報</label>
+              <input
+                value={editForm.competitor}
+                onChange={(e) => setEditForm({ ...editForm, competitor: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-700">ネクストステップ</label>
+              <input
+                value={editForm.nextStep}
+                onChange={(e) => setEditForm({ ...editForm, nextStep: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-700">案件概要</label>
+              <textarea
+                rows={3}
+                value={editForm.description}
+                onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setEditOpen(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
+            >
+              キャンセル
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#0b5cab] px-4 py-2 text-sm font-medium text-white hover:bg-[#084887]"
+            >
+              保存する
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }
