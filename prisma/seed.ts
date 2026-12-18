@@ -4,16 +4,11 @@ import { hashPassword } from '../src/lib/auth';
 const prisma = new PrismaClient();
 
 async function main() {
-  // Clean existing records in dependency order
-  await prisma.quoteItem.deleteMany();
-  await prisma.quote.deleteMany();
-  await prisma.activity.deleteMany();
-  await prisma.opportunity.deleteMany();
-  await prisma.contact.deleteMany();
-  await prisma.lead.deleteMany();
-  await prisma.account.deleteMany();
-  await prisma.product.deleteMany();
-  await prisma.user.deleteMany();
+  const existingUsers = await prisma.user.count();
+  if (existingUsers > 0) {
+    console.log(`Database already has ${existingUsers} users. Skipping seed.`);
+    return;
+  }
 
   const defaultPass = hashPassword('password123');
 
