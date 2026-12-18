@@ -2,8 +2,18 @@
 
 import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
-import { Plus, Search, CalendarClock } from 'lucide-react';
+import {
+  Plus,
+  Search,
+  CalendarClock,
+  Sparkles,
+  FileUp,
+  AlertCircle,
+  CheckCircle2,
+  Trash2,
+} from 'lucide-react';
 import { Modal } from '@/components/Modal';
+import { useAuth } from '@/components/AuthContext';
 import { ACTIVITY_TYPES, formatDate, getActivityTypeLabel } from '@/lib/constants';
 
 interface Activity {
@@ -25,7 +35,29 @@ interface OptionItem {
   name: string;
 }
 
+const SAMPLE_MINUTES = `件名: 次世代EV制御プラットフォーム 最終仕様および量産スケジュール確認
+日時: 2026/12/18
+形式: Web会議 (Teams)
+取引先: アペックス・モビリティ株式会社
+面談者: 中村 由紀 氏（次世代開発本部 チーフエンジニア）
+同行者: 田中 健太（営業部長）
+
+【商談内容】
+・高信頼パワーユニットモジュールの最終信頼性試験レポートを共有し、技術要件は全項目合格を確認。
+・量産初期ロット350台の納期条件について協議。2027年Q1出荷開始で合意方向。
+・価格面は5%ボリュームディスカウントの稟議を先方購買部へ回付予定。
+・次回は最終見積書と品質保証書の正式提出を行う予定（日程は先方確認後に確定）。`;
+
+const REQUIRED_FIELD_LABELS: Record<string, string> = {
+  subject: '件名',
+  activityDate: '実施日',
+  accountId: '取引先',
+  attendees: '面談者',
+  nextActionDate: '次回予定日',
+};
+
 export default function ActivitiesPage() {
+  const { user, canDelete } = useAuth();
   const [activities, setActivities] = useState<Activity[]>([]);
   const [accounts, setAccounts] = useState<OptionItem[]>([]);
   const [opportunities, setOpportunities] = useState<OptionItem[]>([]);
@@ -33,6 +65,14 @@ export default function ActivitiesPage() {
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
+
+  // AI assist state
+  const [aiText, setAiText] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiEvaluated, setAiEvaluated] = useState(false);
+  const [aiMode, setAiMode] = useState<'gemini' | 'heuristic' | null>(null);
+  const [aiFilledFields, setAiFilledFields] = useState<Set<string>>(new Set());
+  const [aiFileName, setAiFileName] = useState('');
 
   const [form, setForm] = useState({
     type: 'VISIT',
@@ -67,6 +107,146 @@ export default function ActivitiesPage() {
     loadData();
   }, [loadData]);
 
+  const resetForm = () => {
+    setForm({
+      type: 'VISIT',
+      subject: '',
+      description: '',
+      activityDate: new Date().toISOString().slice(0, 10),
+      nextActionDate: '',
+      attendees: '',
+      companions: '',
+      accountId: '',
+      opportunityId: '',
+      ownerId: user?.id ?? '',
+    });
+    setAiText('');
+    setAiEvaluated(false);
+    setAiMode(null);
+    setAiFilledFields(new Set());
+    setAiFileName('');
+  };
+
+  const openModal = (withSample = false) => {
+    resetForm();
+    if (withSample) {
+      setAiText(SAMPLE_MINUTES);
+    }
+    setModalOpen(true);
+  };
+
+  const applyAiResult = (data: {
+    mode: 'gemini' | 'heuristic';
+    fileName?: string;
+    extracted: Record<string, string>;
+    filledFields: string[];
+  }) => {
+    const ext = data.extracted;
+    setForm((prev) => ({
+      ...prev,
+      type: ext.type || prev.type,
+      subject: ext.subject || '',
+      activityDate: ext.activityDate || '',
+      nextActionDate: ext.nextActionDate || '',
+      attendees: ext.attendees || '',
+      companions: ext.companions || '',
+      description: ext.description || '',
+      accountId: ext.accountId || '',
+      opportunityId: ext.opportunityId || '',
+      ownerId: prev.ownerId || user?.id || '',
+    }));
+    setAiFilledFields(new Set(data.filledFields));
+    setAiMode(data.mode);
+    setAiEvaluated(true);
+    if (data.fileName) setAiFileName(data.fileName);
+  };
+
+  const handleAiFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAiLoading(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch('/api/ai/extract-activity', {
+        method: 'POST',
+        body: fd,
+      });
+      if (res.ok) {
+        applyAiResult(await res.json());
+      }
+    } finally {
+      setAiLoading(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleAiTextAnalyze = async (overrideText?: string) => {
+    const targetText = (overrideText ?? aiText).trim();
+    if (!targetText) return;
+    setAiLoading(true);
+    try {
+      const res = await fetch('/api/ai/extract-activity', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: targetText }),
+      });
+      if (res.ok) {
+        applyAiResult(await res.json());
+      }
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const updateField = (key: keyof typeof form, value: string) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    if (aiFilledFields.has(key)) {
+      setAiFilledFields((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+    }
+  };
+
+  const missingRequiredKeys = aiEvaluated
+    ? (Object.keys(REQUIRED_FIELD_LABELS) as Array<keyof typeof form>).filter(
+        (k) => !form[k] || !form[k].trim()
+      )
+    : [];
+
+  const getFieldClass = (key: keyof typeof form, isRequiredField = false) => {
+    const base = 'w-full rounded-lg border px-3 py-2 text-sm transition-all focus:outline-none';
+    if (aiEvaluated && isRequiredField && (!form[key] || !form[key].trim())) {
+      return `${base} border-rose-500 bg-rose-50/60 ring-2 ring-rose-200 focus:border-rose-600`;
+    }
+    if (aiFilledFields.has(key)) {
+      return `${base} border-sky-300 bg-sky-50/40 focus:border-[#0b5cab]`;
+    }
+    return `${base} border-slate-300 bg-white focus:border-[#0b5cab]`;
+  };
+
+  const renderFieldBadge = (key: keyof typeof form, isRequiredField = false) => {
+    if (aiEvaluated && isRequiredField && (!form[key] || !form[key].trim())) {
+      return (
+        <span className="ml-1.5 inline-flex items-center gap-0.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+          <AlertCircle className="h-2.5 w-2.5" />
+          要入力
+        </span>
+      );
+    }
+    if (aiFilledFields.has(key)) {
+      return (
+        <span className="ml-1.5 inline-flex items-center gap-0.5 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800">
+          <Sparkles className="h-2.5 w-2.5" />
+          AI自動入力
+        </span>
+      );
+    }
+    return null;
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = await fetch('/api/activities', {
@@ -76,20 +256,15 @@ export default function ActivitiesPage() {
     });
     if (res.ok) {
       setModalOpen(false);
-      setForm({
-        type: 'VISIT',
-        subject: '',
-        description: '',
-        activityDate: new Date().toISOString().slice(0, 10),
-        nextActionDate: '',
-        attendees: '',
-        companions: '',
-        accountId: '',
-        opportunityId: '',
-        ownerId: '',
-      });
+      resetForm();
       loadData();
     }
+  };
+
+  const handleDelete = async (act: Activity) => {
+    if (!confirm(`活動履歴「${act.subject}」を削除しますか？`)) return;
+    const res = await fetch(`/api/activities/${act.id}`, { method: 'DELETE' });
+    if (res.ok) loadData();
   };
 
   return (
@@ -98,17 +273,27 @@ export default function ActivitiesPage() {
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900">活動・商談履歴</h1>
           <p className="text-sm text-slate-500">
-            訪問・Web会議・電話・メール・タスクの履歴を横断検索・記録
+            議事録ドキュメントからのAI自動入力と、未入力必須項目のハイライト補助に対応
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setModalOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b5cab] px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#084887]"
-        >
-          <Plus className="h-4 w-4" />
-          活動を記録
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openModal(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#0b5cab]/30 bg-blue-50 px-3.5 py-2 text-sm font-medium text-[#0b5cab] hover:bg-blue-100"
+          >
+            <Sparkles className="h-4 w-4" />
+            AIドキュメントから記録
+          </button>
+          <button
+            type="button"
+            onClick={() => openModal(false)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b5cab] px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#084887]"
+          >
+            <Plus className="h-4 w-4" />
+            活動を記録
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
@@ -158,11 +343,23 @@ export default function ActivitiesPage() {
                 </span>
                 {a.owner && <span className="text-xs text-slate-400">担当: {a.owner.name}</span>}
               </div>
-              {a.nextActionDate && (
-                <span className="rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
-                  次回予定: {formatDate(a.nextActionDate)}
-                </span>
-              )}
+              <div className="flex items-center gap-2">
+                {a.nextActionDate && (
+                  <span className="rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+                    次回予定: {formatDate(a.nextActionDate)}
+                  </span>
+                )}
+                {canDelete && (
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(a)}
+                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    title="削除"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             <h2 className="mt-2 text-base font-semibold text-slate-900">{a.subject}</h2>
@@ -192,138 +389,271 @@ export default function ActivitiesPage() {
         ))}
       </div>
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="活動・商談履歴を記録">
-        <form onSubmit={handleCreate} className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">活動種別</label>
-              <select
-                value={form.type}
-                onChange={(e) => setForm({ ...form, type: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
-              >
-                {ACTIVITY_TYPES.map((t) => (
-                  <option key={t.key} value={t.key}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
+      {/* Activity Modal with AI Document Auto-Fill */}
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title="活動・商談履歴を記録（AIドキュメント自動入力対応）"
+        maxWidthClass="max-w-3xl"
+      >
+        <div className="space-y-5">
+          {/* AI Upload & Paste Panel */}
+          <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                <Sparkles className="h-4 w-4 text-[#0b5cab]" />
+                商談ドキュメントから自動入力
+                {aiMode && (
+                  <span className="rounded bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-500 border border-slate-200">
+                    {aiMode === 'gemini' ? 'Gemini AI' : 'Smart Parser'}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAiText(SAMPLE_MINUTES);
+                    handleAiTextAnalyze(SAMPLE_MINUTES);
+                  }}
+                  className="rounded-md bg-white border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  サンプル議事録で試す
+                </button>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-white border border-sky-300 px-2.5 py-1 text-xs font-medium text-[#0b5cab] hover:bg-sky-50">
+                  <FileUp className="h-3.5 w-3.5" />
+                  {aiFileName ? aiFileName : 'ファイル選択 (.docx / .txt / .md)'}
+                  <input
+                    type="file"
+                    accept=".docx,.txt,.md"
+                    onChange={handleAiFileUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">実施日 *</label>
-              <input
-                type="date"
-                required
-                value={form.activityDate}
-                onChange={(e) => setForm({ ...form, activityDate: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-slate-700">件名 *</label>
-              <input
-                required
-                value={form.subject}
-                onChange={(e) => setForm({ ...form, subject: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">取引先</label>
-              <select
-                value={form.accountId}
-                onChange={(e) => setForm({ ...form, accountId: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
-              >
-                <option value="">未選択</option>
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">関連商談</label>
-              <select
-                value={form.opportunityId}
-                onChange={(e) => setForm({ ...form, opportunityId: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
-              >
-                <option value="">未選択</option>
-                {opportunities.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">面談者</label>
-              <input
-                value={form.attendees}
-                onChange={(e) => setForm({ ...form, attendees: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">同行者</label>
-              <input
-                value={form.companions}
-                onChange={(e) => setForm({ ...form, companions: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">担当者</label>
-              <select
-                value={form.ownerId}
-                onChange={(e) => setForm({ ...form, ownerId: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
-              >
-                <option value="">未選択</option>
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">次回予定日</label>
-              <input
-                type="date"
-                value={form.nextActionDate}
-                onChange={(e) => setForm({ ...form, nextActionDate: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-slate-700">詳細レポート</label>
+
+            <div className="flex gap-2">
               <textarea
-                rows={4}
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
+                rows={3}
+                value={aiText}
+                onChange={(e) => setAiText(e.target.value)}
+                placeholder="議事録・商談メモを貼り付けるか、右上のボタンから Word(.docx) / テキストファイルをアップロードしてください..."
+                className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0b5cab] focus:outline-none"
               />
+              <button
+                type="button"
+                disabled={aiLoading || !aiText.trim()}
+                onClick={() => handleAiTextAnalyze()}
+                className="shrink-0 rounded-lg bg-[#0b5cab] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#084887] disabled:opacity-40"
+              >
+                {aiLoading ? '解析中...' : 'AI自動入力'}
+              </button>
             </div>
+
+            {/* AI Evaluation Banner: Highlight Missing Required Fields */}
+            {aiEvaluated && (
+              <div
+                className={`rounded-lg border px-3.5 py-2.5 text-xs ${
+                  missingRequiredKeys.length > 0
+                    ? 'border-rose-300 bg-rose-50 text-rose-800'
+                    : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                }`}
+              >
+                {missingRequiredKeys.length > 0 ? (
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                    <div>
+                      <div className="font-semibold">
+                        自動入力完了！あと {missingRequiredKeys.length} 件の必須項目を入力してください
+                      </div>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {missingRequiredKeys.map((k) => (
+                          <span
+                            key={k}
+                            className="rounded bg-rose-100 px-2 py-0.5 font-semibold text-rose-700"
+                          >
+                            {REQUIRED_FIELD_LABELS[k]}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 font-semibold">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                    すべての必須項目が揃いました！内容を確認して保存できます。
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setModalOpen(false)}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              キャンセル
-            </button>
-            <button
-              type="submit"
-              className="rounded-lg bg-[#0b5cab] px-4 py-2 text-sm font-medium text-white hover:bg-[#084887]"
-            >
-              保存する
-            </button>
-          </div>
-        </form>
+
+          {/* Activity Form */}
+          <form onSubmit={handleCreate} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 flex items-center text-xs font-medium text-slate-700">
+                  活動種別
+                  {renderFieldBadge('type')}
+                </label>
+                <select
+                  value={form.type}
+                  onChange={(e) => updateField('type', e.target.value)}
+                  className={getFieldClass('type')}
+                >
+                  {ACTIVITY_TYPES.map((t) => (
+                    <option key={t.key} value={t.key}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 flex items-center text-xs font-medium text-slate-700">
+                  実施日 *
+                  {renderFieldBadge('activityDate', true)}
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={form.activityDate}
+                  onChange={(e) => updateField('activityDate', e.target.value)}
+                  className={getFieldClass('activityDate', true)}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 flex items-center text-xs font-medium text-slate-700">
+                  件名 *
+                  {renderFieldBadge('subject', true)}
+                </label>
+                <input
+                  required
+                  value={form.subject}
+                  onChange={(e) => updateField('subject', e.target.value)}
+                  className={getFieldClass('subject', true)}
+                />
+              </div>
+              <div>
+                <label className="mb-1 flex items-center text-xs font-medium text-slate-700">
+                  取引先 *
+                  {renderFieldBadge('accountId', true)}
+                </label>
+                <select
+                  required
+                  value={form.accountId}
+                  onChange={(e) => updateField('accountId', e.target.value)}
+                  className={getFieldClass('accountId', true)}
+                >
+                  <option value="">取引先を選択...</option>
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 flex items-center text-xs font-medium text-slate-700">
+                  関連商談
+                  {renderFieldBadge('opportunityId')}
+                </label>
+                <select
+                  value={form.opportunityId}
+                  onChange={(e) => updateField('opportunityId', e.target.value)}
+                  className={getFieldClass('opportunityId')}
+                >
+                  <option value="">未選択</option>
+                  {opportunities.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 flex items-center text-xs font-medium text-slate-700">
+                  面談者 *
+                  {renderFieldBadge('attendees', true)}
+                </label>
+                <input
+                  required
+                  value={form.attendees}
+                  onChange={(e) => updateField('attendees', e.target.value)}
+                  className={getFieldClass('attendees', true)}
+                />
+              </div>
+              <div>
+                <label className="mb-1 flex items-center text-xs font-medium text-slate-700">
+                  同行者
+                  {renderFieldBadge('companions')}
+                </label>
+                <input
+                  value={form.companions}
+                  onChange={(e) => updateField('companions', e.target.value)}
+                  className={getFieldClass('companions')}
+                />
+              </div>
+              <div>
+                <label className="mb-1 flex items-center text-xs font-medium text-slate-700">
+                  担当者
+                </label>
+                <select
+                  value={form.ownerId}
+                  onChange={(e) => updateField('ownerId', e.target.value)}
+                  className={getFieldClass('ownerId')}
+                >
+                  <option value="">未選択</option>
+                  {users.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 flex items-center text-xs font-medium text-slate-700">
+                  次回予定日 *
+                  {renderFieldBadge('nextActionDate', true)}
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={form.nextActionDate}
+                  onChange={(e) => updateField('nextActionDate', e.target.value)}
+                  className={getFieldClass('nextActionDate', true)}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 flex items-center text-xs font-medium text-slate-700">
+                  詳細レポート
+                  {renderFieldBadge('description')}
+                </label>
+                <textarea
+                  rows={4}
+                  value={form.description}
+                  onChange={(e) => updateField('description', e.target.value)}
+                  className={getFieldClass('description')}
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                キャンセル
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-[#0b5cab] px-4 py-2 text-sm font-medium text-white hover:bg-[#084887]"
+              >
+                保存する
+              </button>
+            </div>
+          </form>
+        </div>
       </Modal>
     </div>
   );
