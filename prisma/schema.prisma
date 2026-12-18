@@ -1,0 +1,186 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String        @id @default(cuid())
+  code         String        @unique
+  name         String
+  email        String        @unique
+  department   String
+  role         String        @default("SALES") // ADMIN, MANAGER, SALES
+  active       Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  accounts      Account[]
+  leads         Lead[]
+  opportunities Opportunity[]
+  activities    Activity[]
+}
+
+model Account {
+  id              String        @id @default(cuid())
+  code            String        @unique
+  name            String
+  nameEn          String?
+  industry        String?
+  website         String?
+  phone           String?
+  address         String?
+  employeeCount   Int?
+  annualRevenue   Float?
+  rank            String        @default("B") // S, A, B, C
+  description     String?
+  parentAccountId String?
+  parentAccount   Account?      @relation("AccountHierarchy", fields: [parentAccountId], references: [id])
+  childAccounts   Account[]     @relation("AccountHierarchy")
+  ownerId         String?
+  owner           User?         @relation(fields: [ownerId], references: [id])
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  contacts      Contact[]
+  opportunities Opportunity[]
+  activities    Activity[]
+  quotes        Quote[]
+}
+
+model Contact {
+  id          String   @id @default(cuid())
+  lastName    String
+  firstName   String
+  department  String?
+  title       String?
+  email       String?
+  phone       String?
+  mobile      String?
+  isKeyPerson Boolean  @default(false)
+  notes       String?
+  accountId   String
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Lead {
+  id                 String   @id @default(cuid())
+  company            String
+  lastName           String
+  firstName          String
+  title              String?
+  email              String?
+  phone              String?
+  source             String   @default("WEB") // WEB, EXHIBITION, REFERRAL, COLD_CALL, PARTNER
+  status             String   @default("NEW") // NEW, CONTACTED, QUALIFIED, CONVERTED, UNQUALIFIED
+  rating             String   @default("WARM") // HOT, WARM, COLD
+  estimatedAmount    Float?
+  industry           String?
+  notes              String?
+  ownerId            String?
+  owner              User?    @relation(fields: [ownerId], references: [id])
+  convertedAccountId String?
+  convertedOppId     String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model Opportunity {
+  id              String    @id @default(cuid())
+  code            String    @unique
+  name            String
+  accountId       String
+  account         Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  ownerId         String?
+  owner           User?     @relation(fields: [ownerId], references: [id])
+  stage           String    @default("QUALIFICATION") // QUALIFICATION, DISCOVERY, PROPOSAL, NEGOTIATION, CLOSED_WON, CLOSED_LOST
+  probability     Int       @default(20)
+  amount          Float     @default(0)
+  currency        String    @default("JPY")
+  closeDate       DateTime?
+  rank            String    @default("B") // A, B, C, D
+  competitor      String?
+  nextStep        String?
+  nextActionDate  DateTime?
+  description     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  activities Activity[]
+  quotes     Quote[]
+}
+
+model Activity {
+  id             String       @id @default(cuid())
+  type           String       @default("VISIT") // VISIT, ONLINE, CALL, EMAIL, TASK
+  subject        String
+  description    String?
+  activityDate   DateTime     @default(now())
+  nextActionDate DateTime?
+  attendees      String?
+  companions     String?
+  status         String       @default("COMPLETED") // PLANNED, COMPLETED
+  accountId      String?
+  account        Account?     @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  opportunityId  String?
+  opportunity    Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+  ownerId        String?
+  owner          User?        @relation(fields: [ownerId], references: [id])
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+model Product {
+  id          String      @id @default(cuid())
+  code        String      @unique
+  name        String
+  category    String
+  series      String?
+  unitPrice   Float       @default(0)
+  currency    String      @default("JPY")
+  unit        String      @default("式")
+  specSummary String?
+  active      Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  quoteItems QuoteItem[]
+}
+
+model Quote {
+  id            String      @id @default(cuid())
+  quoteNumber   String      @unique
+  title         String
+  status        String      @default("DRAFT") // DRAFT, PRESENTED, ACCEPTED, REJECTED
+  issueDate     DateTime    @default(now())
+  validUntil    DateTime?
+  totalAmount   Float       @default(0)
+  currency      String      @default("JPY")
+  notes         String?
+  accountId     String
+  account       Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  opportunityId String?
+  opportunity   Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  items QuoteItem[]
+}
+
+model QuoteItem {
+  id          String   @id @default(cuid())
+  quoteId     String
+  quote       Quote    @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  productId   String?
+  product     Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  productName String
+  quantity    Float    @default(1)
+  unitPrice   Float    @default(0)
+  targetPrice Float?
+  subtotal    Float    @default(0)
+}

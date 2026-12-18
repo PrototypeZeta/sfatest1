@@ -1,0 +1,474 @@
+'use client';
+
+import React, { useEffect, useState, useCallback } from 'react';
+import Link from 'next/link';
+import {
+  Plus,
+  LayoutGrid,
+  List,
+  Search,
+  Download,
+  Building2,
+  Calendar,
+} from 'lucide-react';
+import { Modal } from '@/components/Modal';
+import {
+  OPPORTUNITY_STAGES,
+  formatCurrency,
+  formatDate,
+  getStageMeta,
+} from '@/lib/constants';
+
+interface Opportunity {
+  id: string;
+  code: string;
+  name: string;
+  stage: string;
+  probability: number;
+  amount: number;
+  closeDate?: string | null;
+  rank: string;
+  competitor?: string | null;
+  nextStep?: string | null;
+  account: { id: string; name: string };
+  owner?: { id: string; name: string } | null;
+  _count?: { activities: number; quotes: number };
+}
+
+interface OptionItem {
+  id: string;
+  name: string;
+}
+
+export default function OpportunitiesPage() {
+  const [opps, setOpps] = useState<Opportunity[]>([]);
+  const [accounts, setAccounts] = useState<OptionItem[]>([]);
+  const [users, setUsers] = useState<OptionItem[]>([]);
+  const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
+  const [search, setSearch] = useState('');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+
+  const [form, setForm] = useState({
+    name: '',
+    accountId: '',
+    ownerId: '',
+    stage: 'QUALIFICATION',
+    amount: '',
+    closeDate: '',
+    rank: 'B',
+    competitor: '',
+    nextStep: '',
+    description: '',
+  });
+
+  const loadData = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (search.trim()) params.set('q', search.trim());
+    const [oppRes, accRes, usrRes] = await Promise.all([
+      fetch(`/api/opportunities?${params.toString()}`),
+      fetch('/api/accounts'),
+      fetch('/api/users'),
+    ]);
+    if (oppRes.ok) setOpps(await oppRes.json());
+    if (accRes.ok) setAccounts(await accRes.json());
+    if (usrRes.ok) setUsers(await usrRes.json());
+  }, [search]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch('/api/opportunities', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(form),
+    });
+    if (res.ok) {
+      setModalOpen(false);
+      setForm({
+        name: '',
+        accountId: '',
+        ownerId: '',
+        stage: 'QUALIFICATION',
+        amount: '',
+        closeDate: '',
+        rank: 'B',
+        competitor: '',
+        nextStep: '',
+        description: '',
+      });
+      loadData();
+    }
+  };
+
+  const handleStageDrop = async (targetStage: string) => {
+    if (!draggingId) return;
+    const targetOpp = opps.find((o) => o.id === draggingId);
+    setDraggingId(null);
+    if (!targetOpp || targetOpp.stage === targetStage) return;
+
+    const stageMeta = getStageMeta(targetStage);
+    // Optimistic update
+    setOpps((prev) =>
+      prev.map((o) =>
+        o.id === targetOpp.id
+          ? { ...o, stage: targetStage, probability: stageMeta.probability }
+          : o
+      )
+    );
+
+    await fetch(`/api/opportunities/${targetOpp.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stage: targetStage }),
+    });
+  };
+
+  const handleExportCsv = () => {
+    const headers = ['商談番号', '商談名', '取引先', 'ステージ', '確度(%)', '見込金額', '完了予定日', '担当'];
+    const rows = opps.map((o) => [
+      o.code,
+      `"${o.name.replace(/"/g, '""')}"`,
+      `"${o.account.name.replace(/"/g, '""')}"`,
+      getStageMeta(o.stage).label,
+      o.probability,
+      o.amount,
+      formatDate(o.closeDate),
+      o.owner?.name ?? '',
+    ]);
+    const csv = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `opportunities_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">商談パイプライン</h1>
+          <p className="text-sm text-slate-500">
+            カンバンでのドラッグ＆ドロップによるステージ更新と一覧管理に対応
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Download className="h-4 w-4" />
+            CSV出力
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b5cab] px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#084887]"
+          >
+            <Plus className="h-4 w-4" />
+            新規商談登録
+          </button>
+        </div>
+      </div>
+
+      {/* Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
+        <div className="inline-flex rounded-lg bg-slate-100 p-1">
+          <button
+            type="button"
+            onClick={() => setViewMode('kanban')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              viewMode === 'kanban'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <LayoutGrid className="h-3.5 w-3.5" />
+            カンバン
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('list')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              viewMode === 'list'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <List className="h-3.5 w-3.5" />
+            一覧テーブル
+          </button>
+        </div>
+
+        <div className="relative w-full sm:w-64">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="商談名・取引先で検索"
+            className="w-full rounded-lg border border-slate-200 py-1.5 pl-9 pr-3 text-sm focus:border-[#0b5cab] focus:outline-none"
+          />
+        </div>
+      </div>
+
+      {/* Kanban Board */}
+      {viewMode === 'kanban' ? (
+        <div className="flex gap-4 overflow-x-auto pb-4">
+          {OPPORTUNITY_STAGES.map((stage) => {
+            const items = opps.filter((o) => o.stage === stage.key);
+            const total = items.reduce((sum, o) => sum + o.amount, 0);
+            return (
+              <div
+                key={stage.key}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => handleStageDrop(stage.key)}
+                className="flex w-72 shrink-0 flex-col rounded-xl border border-slate-200 bg-slate-100/70 p-3"
+              >
+                <div className="mb-3 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: stage.color }}
+                    />
+                    <h2 className="text-xs font-semibold text-slate-800">{stage.label}</h2>
+                    <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                      {items.length}
+                    </span>
+                  </div>
+                  <span className="text-xs font-semibold text-slate-700">
+                    {formatCurrency(total)}
+                  </span>
+                </div>
+
+                <div className="flex-1 space-y-2.5 min-h-[240px]">
+                  {items.map((opp) => (
+                    <div
+                      key={opp.id}
+                      draggable
+                      onDragStart={() => setDraggingId(opp.id)}
+                      className="cursor-grab rounded-lg border border-slate-200 bg-white p-3.5 shadow-xs transition-shadow hover:shadow-md active:cursor-grabbing"
+                    >
+                      <div className="flex items-center justify-between text-[11px] text-slate-400">
+                        <span className="font-mono">{opp.code}</span>
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-600">
+                          Rank {opp.rank}
+                        </span>
+                      </div>
+                      <Link
+                        href={`/opportunities/${opp.id}`}
+                        className="mt-1.5 block text-sm font-semibold text-slate-900 hover:text-[#0b5cab] leading-snug"
+                      >
+                        {opp.name}
+                      </Link>
+                      <div className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-500">
+                        <Building2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <span className="truncate">{opp.account.name}</span>
+                      </div>
+                      <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
+                        <span className="text-sm font-bold text-slate-900">
+                          {formatCurrency(opp.amount)}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                          <Calendar className="h-3 w-3" />
+                          {formatDate(opp.closeDate)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        /* Table View */
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
+                  <th className="px-4 py-3 font-medium">商談番号</th>
+                  <th className="px-4 py-3 font-medium">商談名 / 取引先</th>
+                  <th className="px-4 py-3 font-medium">ステージ</th>
+                  <th className="px-4 py-3 font-medium text-right">確度</th>
+                  <th className="px-4 py-3 font-medium text-right">見込金額</th>
+                  <th className="px-4 py-3 font-medium">完了予定</th>
+                  <th className="px-4 py-3 font-medium">担当者</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {opps.map((opp) => {
+                  const st = getStageMeta(opp.stage);
+                  return (
+                    <tr key={opp.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3 font-mono text-xs text-slate-500">{opp.code}</td>
+                      <td className="px-4 py-3">
+                        <Link
+                          href={`/opportunities/${opp.id}`}
+                          className="font-medium text-slate-900 hover:text-[#0b5cab]"
+                        >
+                          {opp.name}
+                        </Link>
+                        <div className="text-xs text-slate-500">{opp.account.name}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className="inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium text-white"
+                          style={{ backgroundColor: st.color }}
+                        >
+                          {st.label}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right text-xs text-slate-600">
+                        {opp.probability}%
+                      </td>
+                      <td className="px-4 py-3 text-right font-semibold text-slate-900">
+                        {formatCurrency(opp.amount)}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-500">
+                        {formatDate(opp.closeDate)}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600">{opp.owner?.name ?? '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Create Opportunity Modal */}
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="新規商談登録">
+        <form onSubmit={handleCreate} className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-700">商談名 *</label>
+              <input
+                required
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-700">取引先 *</label>
+              <select
+                required
+                value={form.accountId}
+                onChange={(e) => setForm({ ...form, accountId: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
+              >
+                <option value="">取引先を選択...</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">ステージ</label>
+              <select
+                value={form.stage}
+                onChange={(e) => setForm({ ...form, stage: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
+              >
+                {OPPORTUNITY_STAGES.map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {s.label} ({s.probability}%)
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">見込金額（円）</label>
+              <input
+                type="number"
+                value={form.amount}
+                onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">完了予定日</label>
+              <input
+                type="date"
+                value={form.closeDate}
+                onChange={(e) => setForm({ ...form, closeDate: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">担当者</label>
+              <select
+                value={form.ownerId}
+                onChange={(e) => setForm({ ...form, ownerId: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
+              >
+                <option value="">未設定</option>
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">ランク</label>
+              <select
+                value={form.rank}
+                onChange={(e) => setForm({ ...form, rank: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
+              >
+                <option value="A">A</option>
+                <option value="B">B</option>
+                <option value="C">C</option>
+                <option value="D">D</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">競合</label>
+              <input
+                value={form.competitor}
+                onChange={(e) => setForm({ ...form, competitor: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-700">ネクストステップ</label>
+              <input
+                value={form.nextStep}
+                onChange={(e) => setForm({ ...form, nextStep: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              キャンセル
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#0b5cab] px-4 py-2 text-sm font-medium text-white hover:bg-[#084887]"
+            >
+              登録する
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

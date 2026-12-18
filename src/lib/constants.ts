@@ -1,0 +1,92 @@
+export const OPPORTUNITY_STAGES = [
+  { key: 'QUALIFICATION', label: '見極め', probability: 10, color: '#64748b' },
+  { key: 'DISCOVERY', label: 'ヒアリング', probability: 30, color: '#0284c7' },
+  { key: 'PROPOSAL', label: '提案・評価', probability: 55, color: '#2563eb' },
+  { key: 'NEGOTIATION', label: '見積・交渉', probability: 80, color: '#d97706' },
+  { key: 'CLOSED_WON', label: '受注', probability: 100, color: '#059669' },
+  { key: 'CLOSED_LOST', label: '失注', probability: 0, color: '#dc2626' },
+] as const;
+
+export const LEAD_STATUSES = [
+  { key: 'NEW', label: '新規' },
+  { key: 'CONTACTED', label: 'アプローチ中' },
+  { key: 'QUALIFIED', label: '商談化検討' },
+  { key: 'CONVERTED', label: '商談化済' },
+  { key: 'UNQUALIFIED', label: '見送り' },
+] as const;
+
+export const LEAD_SOURCES = [
+  { key: 'WEB', label: 'Web問合せ' },
+  { key: 'EXHIBITION', label: '展示会' },
+  { key: 'REFERRAL', label: '紹介' },
+  { key: 'COLD_CALL', label: 'アウトバウンド' },
+  { key: 'PARTNER', label: 'パートナー経由' },
+] as const;
+
+export const ACTIVITY_TYPES = [
+  { key: 'VISIT', label: '訪問商談' },
+  { key: 'ONLINE', label: 'Web会議' },
+  { key: 'CALL', label: '電話' },
+  { key: 'EMAIL', label: 'メール' },
+  { key: 'TASK', label: '社内タスク' },
+] as const;
+
+export const QUOTE_STATUSES = [
+  { key: 'DRAFT', label: '作成中' },
+  { key: 'PRESENTED', label: '提出済' },
+  { key: 'ACCEPTED', label: '承認・採用' },
+  { key: 'REJECTED', label: '見送り' },
+] as const;
+
+export function getStageMeta(stage: string) {
+  return (
+    OPPORTUNITY_STAGES.find((s) => s.key === stage) ?? {
+      key: stage,
+      label: stage,
+      probability: 0,
+      color: '#64748b',
+    }
+  );
+}
+
+export function getLeadStatusLabel(status: string) {
+  return LEAD_STATUSES.find((s) => s.key === status)?.label ?? status;
+}
+
+export function getLeadSourceLabel(source: string) {
+  return LEAD_SOURCES.find((s) => s.key === source)?.label ?? source;
+}
+
+export function getActivityTypeLabel(type: string) {
+  return ACTIVITY_TYPES.find((t) => t.key === type)?.label ?? type;
+}
+
+export function getQuoteStatusLabel(status: string) {
+  return QUOTE_STATUSES.find((s) => s.key === status)?.label ?? status;
+}
+
+export function formatCurrency(amount: number, currency = 'JPY') {
+  if (currency === 'USD') {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD',
+      maximumFractionDigits: 0,
+    }).format(amount);
+  }
+  return new Intl.NumberFormat('ja-JP', {
+    style: 'currency',
+    currency: 'JPY',
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
+export function formatDate(date: string | Date | null | undefined) {
+  if (!date) return '—';
+  const d = typeof date === 'string' ? new Date(date) : date;
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('ja-JP', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+}
