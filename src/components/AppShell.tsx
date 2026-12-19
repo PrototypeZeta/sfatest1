@@ -21,6 +21,7 @@ import {
   LogOut,
   Globe,
   Sparkles,
+  FolderDown,
 } from 'lucide-react';
 import { useAuth } from './AuthContext';
 import { useI18n } from '@/lib/i18n';
@@ -158,6 +159,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </Link>
             );
           })}
+
+          {/* Test / Demo Utility Section */}
+          <div className="pt-3 mt-3 border-t border-slate-800">
+            <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              テスト用ツール
+            </div>
+            <Link
+              href="/samples"
+              className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                isActive('/samples')
+                  ? 'bg-[#0b5cab] text-white shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <FolderDown className="h-4 w-4 shrink-0 text-amber-400" />
+                <span className="truncate">{t('nav.samples')}</span>
+              </span>
+              <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                TEST
+              </span>
+            </Link>
+          </div>
         </nav>
 
         <div className="border-t border-slate-800 p-4 space-y-3">
@@ -205,7 +229,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <nav className="flex-1 px-3 py-4 space-y-1">
+            <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = isActive(item.href);
@@ -225,6 +249,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </Link>
                 );
               })}
+
+              <div className="pt-3 mt-3 border-t border-slate-800">
+                <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  テスト用ツール
+                </div>
+                <Link
+                  href="/samples"
+                  onClick={() => setMobileOpen(false)}
+                  className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium ${
+                    isActive('/samples')
+                      ? 'bg-[#0b5cab] text-white'
+                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                  }`}
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <FolderDown className="h-4 w-4 shrink-0 text-amber-400" />
+                    <span className="truncate">{t('nav.samples')}</span>
+                  </span>
+                  <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                    TEST
+                  </span>
+                </Link>
+              </div>
             </nav>
           </aside>
         </div>
