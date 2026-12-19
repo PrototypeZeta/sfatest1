@@ -12,7 +12,10 @@ import {
   Calendar,
   Paperclip,
   Target,
-  FolderKanban,
+  Folder,
+  FolderOpen,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import { Modal } from '@/components/Modal';
 import {
@@ -28,13 +31,26 @@ import {
   getSalesTypeMeta,
   getStageMeta,
 } from '@/lib/constants';
+import {
+  buildFolderTree,
+  flattenFolderOptions,
+  getFolderPathLabel,
+  FolderTreeNode,
+} from '@/lib/folderTree';
 
 interface Opportunity {
   id: string;
   code: string;
   name: string;
   projectId?: string | null;
-  project?: { id: string; code: string; name: string; status: string; targetPeriod?: string | null } | null;
+  project?: {
+    id: string;
+    code: string;
+    name: string;
+    status: string;
+    targetPeriod?: string | null;
+    parentProjectId?: string | null;
+  } | null;
   businessCategory: string;
   dealType: string;
   salesType: string;
@@ -65,6 +81,7 @@ interface ProjectOption {
   status: string;
   targetPeriod?: string | null;
   accountId: string;
+  parentProjectId?: string | null;
   account: { id: string; name: string };
 }
 
@@ -74,6 +91,7 @@ export default function OpportunitiesPage() {
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
   const [viewMode, setViewMode] = useState<'kanban' | 'projects' | 'list'>('kanban');
+  const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [dealTypeFilter, setDealTypeFilter] = useState('ALL');
   const [salesTypeFilter, setSalesTypeFilter] = useState('ALL');
@@ -181,7 +199,7 @@ export default function OpportunitiesPage() {
     const headers = [
       '商談番号',
       '商談名',
-      '大プロジェクト',
+      '案件フォルダ',
       '事業・商材区分',
       '取引形態',
       '新規・既存区分',
@@ -194,22 +212,25 @@ export default function OpportunitiesPage() {
       '完了予定日',
       '担当',
     ];
-    const rows = opps.map((o) => [
-      o.code,
-      `"${o.name.replace(/"/g, '""')}"`,
-      `"${(o.project?.name || '').replace(/"/g, '""')}"`,
-      getBusinessCategoryMeta(o.businessCategory).label,
-      getDealTypeMeta(o.dealType).label,
-      getSalesTypeMeta(o.salesType).label,
-      `"${o.account.name.replace(/"/g, '""')}"`,
-      getStageMeta(o.stage).label,
-      o.probability,
-      o.amount,
-      o.monthlyVisitTarget ?? '',
-      o.massProdStartMonth ?? '',
-      formatDate(o.closeDate),
-      o.owner?.name ?? '',
-    ]);
+    const rows = opps.map((o) => {
+      const folderPath = getFolderPathLabel(o.projectId, projects) || o.project?.name || '';
+      return [
+        o.code,
+        `"${o.name.replace(/"/g, '""')}"`,
+        `"${folderPath.replace(/"/g, '""')}"`,
+        getBusinessCategoryMeta(o.businessCategory).label,
+        getDealTypeMeta(o.dealType).label,
+        getSalesTypeMeta(o.salesType).label,
+        `"${o.account.name.replace(/"/g, '""')}"`,
+        getStageMeta(o.stage).label,
+        o.probability,
+        o.amount,
+        o.monthlyVisitTarget ?? '',
+        o.massProdStartMonth ?? '',
+        formatDate(o.closeDate),
+        o.owner?.name ?? '',
+      ];
+    });
     const csv = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -223,18 +244,187 @@ export default function OpportunitiesPage() {
   const hasActiveFilters =
     categoryFilter !== 'ALL' || dealTypeFilter !== 'ALL' || salesTypeFilter !== 'ALL' || search.trim() !== '';
 
-  const accountProjectsForForm = form.accountId
-    ? projects.filter((p) => p.accountId === form.accountId)
+  const accountFolderOptionsForForm = form.accountId
+    ? flattenFolderOptions(projects.filter((p) => p.accountId === form.accountId))
     : [];
 
-  // Group opps by Project for 'projects' view mode
-  const groupedByProject = projects
-    .map((prj) => ({
-      project: prj,
-      items: opps.filter((o) => o.projectId === prj.id),
-    }))
-    .filter((g) => g.items.length > 0);
-  const ungroupedOpps = opps.filter((o) => !o.projectId);
+  const toggleFolder = (folderId: string) => {
+    setCollapsedFolders((prev) => ({ ...prev, [folderId]: !prev[folderId] }));
+  };
+
+  // Group visible opps by Account -> multi-level Folder Tree + root-level deals
+  const accountSections = (() => {
+    const map = new Map<
+      string,
+      { account: { id: string; name: string }; opps: Opportunity[] }
+    >();
+    for (const o of opps) {
+      const entry = map.get(o.account.id) ?? { account: o.account, opps: [] };
+      entry.opps.push(o);
+      map.set(o.account.id, entry);
+    }
+
+    const pruneEmptyNodes = (
+      nodes: Array<FolderTreeNode<ProjectOption, Opportunity>>
+    ): Array<FolderTreeNode<ProjectOption, Opportunity>> =>
+      nodes
+        .filter((n) => n.totalDealCount > 0)
+        .map((n) => ({ ...n, children: pruneEmptyNodes(n.children) }));
+
+    return Array.from(map.values())
+      .map(({ account, opps: accOpps }) => {
+        const accFolders = projects.filter((p) => p.accountId === account.id);
+        const accFolderIds = new Set(accFolders.map((f) => f.id));
+        const tree = pruneEmptyNodes(buildFolderTree(accFolders, accOpps));
+        const rootOpps = accOpps.filter((o) => !o.projectId || !accFolderIds.has(o.projectId));
+        const totalAmount = accOpps.reduce((s, o) => s + o.amount, 0);
+        const weightedAmount = accOpps.reduce(
+          (s, o) => s + (o.stage === 'CLOSED_LOST' ? 0 : (o.amount * o.probability) / 100),
+          0
+        );
+        return {
+          account,
+          tree,
+          rootOpps,
+          totalDeals: accOpps.length,
+          totalAmount,
+          weightedAmount,
+        };
+      })
+      .sort((a, b) => b.totalAmount - a.totalAmount);
+  })();
+
+  const renderFolderDealRow = (opp: Opportunity) => {
+    const st = getStageMeta(opp.stage);
+    const cat = getBusinessCategoryMeta(opp.businessCategory);
+    const dt = getDealTypeMeta(opp.dealType);
+    const sales = getSalesTypeMeta(opp.salesType);
+    return (
+      <div
+        key={opp.id}
+        className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 hover:bg-slate-50/70"
+      >
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${cat.badgeClass}`}>
+              {cat.shortLabel}
+            </span>
+            <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${dt.badgeClass}`}>
+              {dt.label}
+            </span>
+            <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${sales.badgeClass}`}>
+              {sales.label}
+            </span>
+            <Link
+              href={`/opportunities/${opp.id}`}
+              className="text-sm font-semibold text-slate-900 hover:text-[#0b5cab]"
+            >
+              {opp.name}
+            </Link>
+          </div>
+          <div className="mt-0.5 text-xs text-slate-400">
+            {opp.code} ・ 完了予定 {formatDate(opp.closeDate)}
+            {opp.owner ? ` ・ 担当: ${opp.owner.name}` : ''}
+          </div>
+        </div>
+        <div className="flex items-center gap-3 shrink-0">
+          <span
+            className="rounded-full px-2.5 py-0.5 text-xs font-medium text-white"
+            style={{ backgroundColor: st.color }}
+          >
+            {st.label} ({opp.probability}%)
+          </span>
+          <span className="font-bold text-slate-900 tabular-nums">
+            {formatCurrency(opp.amount)}
+          </span>
+        </div>
+      </div>
+    );
+  };
+
+  const renderFolderTreeNode = (
+    node: FolderTreeNode<ProjectOption, Opportunity>
+  ): React.ReactNode => {
+    const { folder, depth, directOpportunities, children, totalAmount, weightedAmount, totalDealCount } =
+      node;
+    const isCollapsed = !!collapsedFolders[folder.id];
+    const pStatus = getProjectStatusMeta(folder.status);
+
+    return (
+      <div
+        key={folder.id}
+        className={
+          depth === 0
+            ? 'rounded-lg border border-sky-200/80 bg-white overflow-hidden'
+            : 'mt-2 ml-4 sm:ml-6 rounded-lg border border-slate-200 bg-white overflow-hidden'
+        }
+      >
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 ${
+            depth === 0 ? 'bg-sky-50/50' : 'bg-slate-50/80'
+          } ${!isCollapsed ? 'border-b border-slate-100' : ''}`}
+        >
+          <button
+            type="button"
+            onClick={() => toggleFolder(folder.id)}
+            className="flex items-center gap-2 text-left min-w-0 flex-1"
+          >
+            {isCollapsed ? (
+              <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+            ) : (
+              <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+            )}
+            {isCollapsed ? (
+              <Folder className="h-4 w-4 shrink-0 text-[#0b5cab]" />
+            ) : (
+              <FolderOpen className="h-4 w-4 shrink-0 text-[#0b5cab]" />
+            )}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-sm font-bold text-slate-900 truncate">{folder.name}</span>
+                <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${pStatus.badgeClass}`}>
+                  {pStatus.label}
+                </span>
+                {folder.targetPeriod && (
+                  <span className="text-[11px] text-slate-500">期間: {folder.targetPeriod}</span>
+                )}
+              </div>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-4 text-right shrink-0">
+            <div>
+              <div className="text-[10px] text-slate-400">加重見込</div>
+              <div className="text-xs font-semibold text-[#0b5cab] tabular-nums">
+                {formatCurrency(weightedAmount)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] text-slate-400">フォルダ計 ({totalDealCount}件)</div>
+              <div className="text-sm font-bold text-slate-900 tabular-nums">
+                {formatCurrency(totalAmount)}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {!isCollapsed && (
+          <div>
+            {directOpportunities.length > 0 && (
+              <div className="divide-y divide-slate-100">
+                {directOpportunities.map((opp) => renderFolderDealRow(opp))}
+              </div>
+            )}
+            {children.length > 0 && (
+              <div className="space-y-2 p-2.5 pt-1 bg-slate-50/30">
+                {children.map((child) => renderFolderTreeNode(child))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-5">
@@ -242,7 +432,7 @@ export default function OpportunitiesPage() {
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900">商談パイプライン</h1>
           <p className="text-sm text-slate-500">
-            大プロジェクト階層・事業区分（製販/サービス等）× 取引形態 × 新規/既存の3軸とステージ進捗を一元管理
+            多階層フォルダ整理・事業区分（製販/サービス等）× 取引形態 × 新規/既存の3軸とステージ進捗を一元管理
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -291,8 +481,8 @@ export default function OpportunitiesPage() {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <FolderKanban className="h-3.5 w-3.5" />
-                プロジェクト別
+                <Folder className="h-3.5 w-3.5" />
+                フォルダ別
               </button>
               <button
                 type="button"
@@ -358,7 +548,7 @@ export default function OpportunitiesPage() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="商談名・プロジェクト・取引先"
+              placeholder="商談名・フォルダ・取引先"
               className="w-full rounded-lg border border-slate-200 py-1.5 pl-9 pr-3 text-sm focus:border-[#0b5cab] focus:outline-none"
             />
           </div>
@@ -384,7 +574,7 @@ export default function OpportunitiesPage() {
         </div>
       </div>
 
-      {/* Kanban / Projects / Table Views */}
+      {/* Kanban / Folder Tree / Table Views */}
       {viewMode === 'kanban' ? (
         <div className="flex gap-4 overflow-x-auto pb-4">
           {OPPORTUNITY_STAGES.map((stage) => {
@@ -418,6 +608,8 @@ export default function OpportunitiesPage() {
                     const cat = getBusinessCategoryMeta(opp.businessCategory);
                     const dt = getDealTypeMeta(opp.dealType);
                     const st = getSalesTypeMeta(opp.salesType);
+                    const folderPath =
+                      getFolderPathLabel(opp.projectId, projects) || opp.project?.name;
                     return (
                       <div
                         key={opp.id}
@@ -451,10 +643,10 @@ export default function OpportunitiesPage() {
                           <Building2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                           <span className="truncate">{opp.account.name}</span>
                         </div>
-                        {opp.project && (
+                        {folderPath && (
                           <div className="mt-1 inline-flex max-w-full items-center gap-1 rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-medium text-[#0b5cab]">
-                            <FolderKanban className="h-3 w-3 shrink-0" />
-                            <span className="truncate">{opp.project.name}</span>
+                            <Folder className="h-3 w-3 shrink-0" />
+                            <span className="truncate">{folderPath}</span>
                           </div>
                         )}
                         {(opp.monthlyVisitTarget || (opp._count?.attachments ?? 0) > 0) && (
@@ -491,162 +683,73 @@ export default function OpportunitiesPage() {
           })}
         </div>
       ) : viewMode === 'projects' ? (
-        /* Project Hierarchy View */
+        /* Multi-Level Folder Tree View (grouped by Account) */
         <div className="space-y-4">
-          {groupedByProject.map(({ project, items }) => {
-            const pStatus = getProjectStatusMeta(project.status);
-            const total = items.reduce((s, o) => s + o.amount, 0);
-            const weighted = items.reduce(
-              (s, o) => s + (o.stage === 'CLOSED_LOST' ? 0 : (o.amount * o.probability) / 100),
-              0
-            );
-            return (
+          {accountSections.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-400">
+              条件に一致する商談がありません
+            </div>
+          ) : (
+            accountSections.map((sec) => (
               <section
-                key={project.id}
-                className="rounded-xl border border-sky-200/80 bg-white shadow-xs overflow-hidden"
+                key={sec.account.id}
+                className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden"
               >
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-sky-50/40 px-4 py-3.5">
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0b5cab]/10 text-[#0b5cab]">
-                      <FolderKanban className="h-4 w-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <Link
-                          href={`/accounts/${project.account.id}`}
-                          className="font-semibold text-[#0b5cab] hover:underline"
-                        >
-                          {project.account.name}
-                        </Link>
-                        <span className="font-mono text-[11px] text-slate-400">{project.code}</span>
-                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${pStatus.badgeClass}`}>
-                          {pStatus.label}
-                        </span>
-                        {project.targetPeriod && (
-                          <span className="text-[11px] text-slate-500">期間: {project.targetPeriod}</span>
-                        )}
-                      </div>
-                      <h2 className="mt-0.5 text-sm font-bold text-slate-900">{project.name}</h2>
-                    </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Building2 className="h-4 w-4 shrink-0 text-[#0b5cab]" />
+                    <Link
+                      href={`/accounts/${sec.account.id}`}
+                      className="text-sm font-bold text-slate-900 hover:text-[#0b5cab] hover:underline truncate"
+                    >
+                      {sec.account.name}
+                    </Link>
+                    <Link
+                      href={`/accounts/${sec.account.id}`}
+                      className="text-[11px] font-medium text-[#0b5cab] hover:underline shrink-0"
+                    >
+                      フォルダ管理 →
+                    </Link>
                   </div>
                   <div className="flex items-center gap-5 text-right shrink-0">
                     <div>
                       <div className="text-[10px] text-slate-400">加重見込額</div>
                       <div className="text-xs font-semibold text-[#0b5cab] tabular-nums">
-                        {formatCurrency(weighted)}
+                        {formatCurrency(sec.weightedAmount)}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[10px] text-slate-400">傘下商談合計 ({items.length}件)</div>
+                      <div className="text-[10px] text-slate-400">
+                        商談合計 ({sec.totalDeals}件)
+                      </div>
                       <div className="text-sm font-bold text-slate-900 tabular-nums">
-                        {formatCurrency(total)}
+                        {formatCurrency(sec.totalAmount)}
                       </div>
                     </div>
                   </div>
                 </div>
-                <div className="divide-y divide-slate-100">
-                  {items.map((opp) => {
-                    const st = getStageMeta(opp.stage);
-                    const cat = getBusinessCategoryMeta(opp.businessCategory);
-                    const dt = getDealTypeMeta(opp.dealType);
-                    const sales = getSalesTypeMeta(opp.salesType);
-                    return (
-                      <div
-                        key={opp.id}
-                        className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-slate-50/70"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${cat.badgeClass}`}>
-                              {cat.shortLabel}
-                            </span>
-                            <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${dt.badgeClass}`}>
-                              {dt.label}
-                            </span>
-                            <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${sales.badgeClass}`}>
-                              {sales.label}
-                            </span>
-                            <Link
-                              href={`/opportunities/${opp.id}`}
-                              className="text-sm font-semibold text-slate-900 hover:text-[#0b5cab]"
-                            >
-                              {opp.name}
-                            </Link>
-                          </div>
-                          <div className="mt-0.5 text-xs text-slate-400">
-                            {opp.code} ・ 完了予定 {formatDate(opp.closeDate)}
-                            {opp.owner ? ` ・ 担当: ${opp.owner.name}` : ''}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-3 shrink-0">
-                          <span
-                            className="rounded-full px-2.5 py-0.5 text-xs font-medium text-white"
-                            style={{ backgroundColor: st.color }}
-                          >
-                            {st.label} ({opp.probability}%)
-                          </span>
-                          <span className="font-bold text-slate-900 tabular-nums">
-                            {formatCurrency(opp.amount)}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            );
-          })}
 
-          {ungroupedOpps.length > 0 && (
-            <section className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-              <div className="border-b border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-600">
-                プロジェクト未紐づけの単独商談 ({ungroupedOpps.length}件)
-              </div>
-              <div className="divide-y divide-slate-100">
-                {ungroupedOpps.map((opp) => {
-                  const st = getStageMeta(opp.stage);
-                  const cat = getBusinessCategoryMeta(opp.businessCategory);
-                  const dt = getDealTypeMeta(opp.dealType);
-                  return (
-                    <div
-                      key={opp.id}
-                      className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-slate-50/70"
-                    >
-                      <div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${cat.badgeClass}`}>
-                            {cat.shortLabel}
-                          </span>
-                          <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${dt.badgeClass}`}>
-                            {dt.label}
-                          </span>
-                          <Link
-                            href={`/opportunities/${opp.id}`}
-                            className="text-sm font-medium text-slate-900 hover:text-[#0b5cab]"
-                          >
-                            {opp.name}
-                          </Link>
+                {sec.tree.length === 0 ? (
+                  <div className="divide-y divide-slate-100">
+                    {sec.rootOpps.map((opp) => renderFolderDealRow(opp))}
+                  </div>
+                ) : (
+                  <div className="space-y-3 p-3.5">
+                    {sec.tree.map((node) => renderFolderTreeNode(node))}
+                    {sec.rootOpps.length > 0 && (
+                      <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+                        <div className="border-b border-slate-100 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-500">
+                          フォルダ未所属（取引先直下の商談・{sec.rootOpps.length}件）
                         </div>
-                        <div className="mt-0.5 text-xs text-slate-400">
-                          {opp.account.name} ・ {opp.code}
+                        <div className="divide-y divide-slate-100">
+                          {sec.rootOpps.map((opp) => renderFolderDealRow(opp))}
                         </div>
                       </div>
-                      <div className="flex items-center gap-3">
-                        <span
-                          className="rounded-full px-2.5 py-0.5 text-xs font-medium text-white"
-                          style={{ backgroundColor: st.color }}
-                        >
-                          {st.label}
-                        </span>
-                        <span className="font-semibold text-slate-900">
-                          {formatCurrency(opp.amount)}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
+                    )}
+                  </div>
+                )}
+              </section>
+            ))
           )}
         </div>
       ) : (
@@ -657,7 +760,7 @@ export default function OpportunitiesPage() {
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
                   <th className="px-4 py-3 font-medium">商談番号</th>
-                  <th className="px-4 py-3 font-medium">商談名 / 取引先・プロジェクト</th>
+                  <th className="px-4 py-3 font-medium">商談名 / 取引先・フォルダ</th>
                   <th className="px-4 py-3 font-medium">3軸分類（事業 / 形態 / 新規既存）</th>
                   <th className="px-4 py-3 font-medium">ステージ</th>
                   <th className="px-4 py-3 font-medium text-right">月間目標訪問</th>
@@ -672,6 +775,8 @@ export default function OpportunitiesPage() {
                   const cat = getBusinessCategoryMeta(opp.businessCategory);
                   const dt = getDealTypeMeta(opp.dealType);
                   const sales = getSalesTypeMeta(opp.salesType);
+                  const folderPath =
+                    getFolderPathLabel(opp.projectId, projects) || opp.project?.name;
                   return (
                     <tr key={opp.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3 whitespace-nowrap font-mono text-xs text-slate-500">
@@ -685,10 +790,10 @@ export default function OpportunitiesPage() {
                           {opp.name}
                         </Link>
                         <div className="text-xs text-slate-500">{opp.account.name}</div>
-                        {opp.project && (
+                        {folderPath && (
                           <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#0b5cab]">
-                            <FolderKanban className="h-3 w-3" />
-                            {opp.project.name}
+                            <Folder className="h-3 w-3 shrink-0" />
+                            {folderPath}
                           </div>
                         )}
                       </td>
@@ -775,7 +880,7 @@ export default function OpportunitiesPage() {
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">
-                大プロジェクト（任意）
+                所属フォルダ（任意）
               </label>
               <select
                 value={form.projectId}
@@ -784,11 +889,11 @@ export default function OpportunitiesPage() {
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none disabled:bg-slate-100"
               >
                 <option value="">
-                  {form.accountId ? 'プロジェクト未紐づけ（単独商談）' : '先に取引先を選択'}
+                  {form.accountId ? 'フォルダに入れない（取引先直下）' : '先に取引先を選択'}
                 </option>
-                {accountProjectsForForm.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.code})
+                {accountFolderOptionsForForm.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.indentLabel}
                   </option>
                 ))}
               </select>

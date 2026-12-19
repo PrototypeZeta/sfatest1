@@ -13,7 +13,11 @@ import {
   Pencil,
   Trash2,
   Target,
-  FolderKanban,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  ChevronDown,
+  ChevronRight,
   Plus,
 } from 'lucide-react';
 import { Modal } from '@/components/Modal';
@@ -35,6 +39,7 @@ import {
   getSalesTypeMeta,
   getStageMeta,
 } from '@/lib/constants';
+import { buildFolderTree, flattenFolderOptions, FolderTreeNode } from '@/lib/folderTree';
 
 interface AccountOppItem {
   id: string;
@@ -52,13 +57,14 @@ interface AccountOppItem {
   owner?: { name: string } | null;
 }
 
-interface AccountProjectItem {
+interface AccountFolderItem {
   id: string;
   code: string;
   name: string;
   status: string;
   targetPeriod?: string | null;
   description?: string | null;
+  parentProjectId?: string | null;
   owner?: { name: string } | null;
   opportunities: AccountOppItem[];
 }
@@ -88,7 +94,7 @@ interface AccountDetail {
     phone?: string | null;
     isKeyPerson: boolean;
   }>;
-  projects: AccountProjectItem[];
+  projects: AccountFolderItem[];
   opportunities: AccountOppItem[];
   activities: Array<{
     id: string;
@@ -117,17 +123,25 @@ export default function AccountDetailPage() {
   const [tab, setTab] = useState<
     'opportunities' | 'contacts' | 'activities' | 'quotes' | 'attachments'
   >('opportunities');
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
   const [editOpen, setEditOpen] = useState(false);
-  const [projectModalOpen, setProjectModalOpen] = useState(false);
-  const [oppModalProject, setOppModalProject] = useState<{ id: string; name: string } | null>(null);
-  const [projectForm, setProjectForm] = useState({
+
+  // Folder create / edit modal state
+  const [folderModalOpen, setFolderModalOpen] = useState(false);
+  const [editingFolder, setEditingFolder] = useState<AccountFolderItem | null>(null);
+  const [folderForm, setFolderForm] = useState({
     name: '',
+    parentProjectId: '',
     status: 'ACTIVE',
     targetPeriod: '',
     description: '',
   });
+
+  // Quick Add Opportunity modal state (folder optional)
+  const [oppModalOpen, setOppModalOpen] = useState(false);
   const [newOppForm, setNewOppForm] = useState({
     name: '',
+    projectId: '',
     businessCategory: 'PRODUCT_SALES',
     dealType: 'SPOT',
     salesType: 'EXISTING_EXPANSION',
@@ -135,6 +149,7 @@ export default function AccountDetailPage() {
     amount: '',
     closeDate: '',
   });
+
   const [editForm, setEditForm] = useState({
     name: '',
     nameEn: '',
@@ -174,6 +189,53 @@ export default function AccountDetailPage() {
     loadAccount();
   }, [loadAccount]);
 
+  const toggleCollapse = (folderId: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(folderId)) next.delete(folderId);
+      else next.add(folderId);
+      return next;
+    });
+  };
+
+  const openCreateFolder = (parentId = '') => {
+    setEditingFolder(null);
+    setFolderForm({
+      name: '',
+      parentProjectId: parentId,
+      status: 'ACTIVE',
+      targetPeriod: '',
+      description: '',
+    });
+    setFolderModalOpen(true);
+  };
+
+  const openEditFolder = (folder: AccountFolderItem) => {
+    setEditingFolder(folder);
+    setFolderForm({
+      name: folder.name,
+      parentProjectId: folder.parentProjectId ?? '',
+      status: folder.status || 'ACTIVE',
+      targetPeriod: folder.targetPeriod ?? '',
+      description: folder.description ?? '',
+    });
+    setFolderModalOpen(true);
+  };
+
+  const openCreateOpp = (folderId = '') => {
+    setNewOppForm({
+      name: '',
+      projectId: folderId,
+      businessCategory: 'PRODUCT_SALES',
+      dealType: 'SPOT',
+      salesType: 'EXISTING_EXPANSION',
+      stage: 'QUALIFICATION',
+      amount: '',
+      closeDate: '',
+    });
+    setOppModalOpen(true);
+  };
+
   const handleEditSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!account) return;
@@ -188,47 +250,72 @@ export default function AccountDetailPage() {
     }
   };
 
-  const handleCreateProject = async (e: React.FormEvent) => {
+  const handleSaveFolder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!account || !projectForm.name.trim()) return;
-    const res = await fetch('/api/projects', {
-      method: 'POST',
+    if (!account || !folderForm.name.trim()) return;
+    const url = editingFolder ? `/api/projects/${editingFolder.id}` : '/api/projects';
+    const method = editingFolder ? 'PATCH' : 'POST';
+    const res = await fetch(url, {
+      method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        ...projectForm,
+        ...folderForm,
+        parentProjectId: folderForm.parentProjectId || null,
         accountId: account.id,
       }),
     });
     if (res.ok) {
-      setProjectModalOpen(false);
-      setProjectForm({ name: '', status: 'ACTIVE', targetPeriod: '', description: '' });
+      setFolderModalOpen(false);
+      setEditingFolder(null);
+      loadAccount();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      alert(err.error || 'フォルダの保存に失敗しました');
+    }
+  };
+
+  const handleDeleteFolder = async (folder: AccountFolderItem) => {
+    if (
+      !confirm(
+        `フォルダ「${folder.name}」を削除しますか？\n※中の商談やサブフォルダは削除されず、上位階層へ移動されます。`
+      )
+    ) {
+      return;
+    }
+    const res = await fetch(`/api/projects/${folder.id}`, { method: 'DELETE' });
+    if (res.ok) {
+      loadAccount();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      alert(err.error || 'フォルダの削除に失敗しました');
+    }
+  };
+
+  const handleMoveOppFolder = async (oppId: string, nextFolderId: string) => {
+    const res = await fetch(`/api/opportunities/${oppId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projectId: nextFolderId || null }),
+    });
+    if (res.ok) {
       loadAccount();
     }
   };
 
-  const handleCreateProjectOpp = async (e: React.FormEvent) => {
+  const handleCreateOpp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!account || !oppModalProject || !newOppForm.name.trim()) return;
+    if (!account || !newOppForm.name.trim()) return;
     const res = await fetch('/api/opportunities', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...newOppForm,
         accountId: account.id,
-        projectId: oppModalProject.id,
+        projectId: newOppForm.projectId || null,
       }),
     });
     if (res.ok) {
-      setOppModalProject(null);
-      setNewOppForm({
-        name: '',
-        businessCategory: 'PRODUCT_SALES',
-        dealType: 'SPOT',
-        salesType: 'EXISTING_EXPANSION',
-        stage: 'QUALIFICATION',
-        amount: '',
-        closeDate: '',
-      });
+      setOppModalOpen(false);
       loadAccount();
     }
   };
@@ -262,8 +349,12 @@ export default function AccountDetailPage() {
     );
   }).length;
 
-  const projects = account.projects || [];
-  const standaloneOpps = account.opportunities.filter((o) => !o.projectId);
+  const folders = account.projects || [];
+  const folderTree = buildFolderTree(folders, account.opportunities);
+  const flatFolderOptions = flattenFolderOptions(folders);
+  const editableParentOptions = flattenFolderOptions(folders, editingFolder?.id);
+  const folderIdSet = new Set(folders.map((f) => f.id));
+  const rootOpps = account.opportunities.filter((o) => !o.projectId || !folderIdSet.has(o.projectId));
 
   const renderOppRow = (opp: AccountOppItem) => {
     const st = getStageMeta(opp.stage);
@@ -273,9 +364,9 @@ export default function AccountDetailPage() {
     return (
       <div
         key={opp.id}
-        className="flex flex-wrap items-center justify-between gap-2 py-2.5 px-3 hover:bg-slate-50/70 rounded-lg transition-colors"
+        className="flex flex-wrap items-center justify-between gap-2 py-2.5 px-3 hover:bg-slate-50/80 rounded-lg transition-colors"
       >
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${cat.badgeClass}`}>
               {cat.shortLabel}
@@ -298,17 +389,163 @@ export default function AccountDetailPage() {
             {opp.owner ? ` ・ 担当: ${opp.owner.name}` : ''}
           </div>
         </div>
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {folders.length > 0 && (
+            <select
+              value={opp.projectId ?? ''}
+              onChange={(e) => handleMoveOppFolder(opp.id, e.target.value)}
+              title="所属フォルダを移動"
+              className="max-w-[160px] rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:border-slate-300 focus:border-[#0b5cab] focus:outline-none"
+            >
+              <option value="">📁 フォルダ外（直下）</option>
+              {flatFolderOptions.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.indentLabel}
+                </option>
+              ))}
+            </select>
+          )}
           <span
             className="rounded-full px-2.5 py-0.5 text-xs font-medium text-white"
             style={{ backgroundColor: st.color }}
           >
             {st.label}
           </span>
-          <span className="font-semibold text-slate-900 tabular-nums">
+          <span className="font-semibold text-slate-900 tabular-nums min-w-[92px] text-right">
             {formatCurrency(opp.amount)}
           </span>
         </div>
+      </div>
+    );
+  };
+
+  const renderFolderNode = (node: FolderTreeNode<AccountFolderItem, AccountOppItem>) => {
+    const { folder, depth, directOpportunities, children, totalAmount, totalDealCount } = node;
+    const isCollapsed = collapsedIds.has(folder.id);
+    const pStatus = getProjectStatusMeta(folder.status);
+
+    return (
+      <div
+        key={folder.id}
+        className={`rounded-xl border overflow-hidden ${
+          depth === 0
+            ? 'border-sky-200/80 bg-white shadow-xs'
+            : 'border-slate-200/90 bg-slate-50/40'
+        }`}
+      >
+        {/* Folder Header */}
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 ${
+            depth === 0 ? 'bg-sky-50/50' : 'bg-slate-100/60'
+          } ${!isCollapsed ? 'border-b border-slate-100' : ''}`}
+        >
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={() => toggleCollapse(folder.id)}
+              aria-label={isCollapsed ? 'フォルダを開く' : 'フォルダを閉じる'}
+              className="rounded p-1 text-slate-500 hover:bg-white/80 hover:text-slate-800"
+            >
+              {isCollapsed ? (
+                <ChevronRight className="h-4 w-4" />
+              ) : (
+                <ChevronDown className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleCollapse(folder.id)}
+              className="flex items-center gap-2 text-left min-w-0"
+            >
+              {isCollapsed ? (
+                <Folder className="h-4 w-4 shrink-0 text-amber-500 fill-amber-100" />
+              ) : (
+                <FolderOpen className="h-4 w-4 shrink-0 text-amber-500 fill-amber-100" />
+              )}
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-sm font-bold text-slate-900 truncate">{folder.name}</span>
+                  <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${pStatus.badgeClass}`}>
+                    {pStatus.label}
+                  </span>
+                  {folder.targetPeriod && (
+                    <span className="text-[11px] text-slate-500">{folder.targetPeriod}</span>
+                  )}
+                </div>
+                {folder.description && !isCollapsed && (
+                  <p className="text-[11px] text-slate-500 line-clamp-1">{folder.description}</p>
+                )}
+              </div>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="text-right mr-1">
+              <span className="text-[11px] text-slate-400 mr-1.5">計 {totalDealCount}件</span>
+              <span className="text-sm font-bold text-slate-900 tabular-nums">
+                {formatCurrency(totalAmount)}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => openCreateFolder(folder.id)}
+              title="このフォルダの中にサブフォルダを作成"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <FolderPlus className="h-3 w-3 text-amber-600" />
+              サブフォルダ
+            </button>
+            <button
+              type="button"
+              onClick={() => openCreateOpp(folder.id)}
+              className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-white px-2 py-1 text-[11px] font-semibold text-[#0b5cab] hover:bg-sky-50"
+            >
+              <Plus className="h-3 w-3" />
+              商談
+            </button>
+            <button
+              type="button"
+              onClick={() => openEditFolder(folder)}
+              title="フォルダを編集"
+              className="rounded-md p-1 text-slate-400 hover:bg-white hover:text-slate-700"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+            {canDelete && (
+              <button
+                type="button"
+                onClick={() => handleDeleteFolder(folder)}
+                title="フォルダを削除"
+                className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Folder Body */}
+        {!isCollapsed && (
+          <div className="p-2.5 space-y-2.5">
+            {directOpportunities.length > 0 && (
+              <div className="divide-y divide-slate-100 rounded-lg border border-slate-100 bg-white">
+                {directOpportunities.map(renderOppRow)}
+              </div>
+            )}
+
+            {children.length > 0 && (
+              <div className="ml-2 sm:ml-4 pl-3 border-l-2 border-slate-200 space-y-2.5">
+                {children.map((child) => renderFolderNode(child))}
+              </div>
+            )}
+
+            {directOpportunities.length === 0 && children.length === 0 && (
+              <p className="px-3 py-1.5 text-xs text-slate-400">
+                このフォルダは空です（「＋ サブフォルダ」または「＋ 商談」から追加できます）
+              </p>
+            )}
+          </div>
+        )}
       </div>
     );
   };
@@ -429,7 +666,10 @@ export default function AccountDetailPage() {
           {[
             {
               key: 'opportunities',
-              label: `大プロジェクト・商談 (${projects.length}PJT / ${account.opportunities.length}件)`,
+              label:
+                folders.length > 0
+                  ? `商談・フォルダ (${account.opportunities.length}件)`
+                  : `商談 (${account.opportunities.length})`,
             },
             { key: 'contacts', label: `取引先責任者 (${account.contacts.length})` },
             { key: 'activities', label: `活動履歴 (${account.activities.length})` },
@@ -453,104 +693,58 @@ export default function AccountDetailPage() {
 
         <div className="p-5">
           {tab === 'opportunities' && (
-            <div className="space-y-5">
+            <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-slate-500">
-                  大プロジェクトごとに複数の商談（製販・受託開発・導入支援・保守など）をグルーピングして合計額を管理できます
+                  必要な取引先だけフォルダ（多階層可）で整理できます。フォルダを使わず商談をそのまま並べることも可能です。
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setProjectModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b5cab] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#084887]"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  大プロジェクトを追加
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openCreateFolder('')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <FolderPlus className="h-3.5 w-3.5 text-amber-600" />
+                    フォルダを作成
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openCreateOpp('')}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b5cab] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#084887]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    商談を追加
+                  </button>
+                </div>
               </div>
 
-              {/* Project Cards */}
-              {projects.length > 0 && (
-                <div className="space-y-4">
-                  {projects.map((prj) => {
-                    const pStatus = getProjectStatusMeta(prj.status);
-                    const prjTotal = prj.opportunities.reduce((s, o) => s + o.amount, 0);
-                    return (
-                      <div
-                        key={prj.id}
-                        className="rounded-xl border border-sky-200/80 bg-gradient-to-b from-sky-50/40 to-white overflow-hidden"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5">
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0b5cab]/10 text-[#0b5cab]">
-                              <FolderKanban className="h-4 w-4" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-mono text-[11px] text-slate-400">{prj.code}</span>
-                                <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${pStatus.badgeClass}`}>
-                                  {pStatus.label}
-                                </span>
-                                {prj.targetPeriod && (
-                                  <span className="text-[11px] text-slate-500">
-                                    期間: {prj.targetPeriod}
-                                  </span>
-                                )}
-                              </div>
-                              <h3 className="mt-0.5 text-sm font-bold text-slate-900">{prj.name}</h3>
-                              {prj.description && (
-                                <p className="mt-0.5 text-xs text-slate-500">{prj.description}</p>
-                              )}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-3 shrink-0">
-                            <div className="text-right">
-                              <div className="text-[10px] text-slate-400">
-                                傘下商談合計 ({prj.opportunities.length}件)
-                              </div>
-                              <div className="text-sm font-bold text-slate-900 tabular-nums">
-                                {formatCurrency(prjTotal)}
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setOppModalProject({ id: prj.id, name: prj.name })}
-                              className="inline-flex items-center gap-1 rounded-lg border border-sky-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0b5cab] hover:bg-sky-50"
-                            >
-                              <Plus className="h-3 w-3" />
-                              商談追加
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="divide-y divide-slate-100 p-2">
-                          {prj.opportunities.length === 0 ? (
-                            <p className="px-3 py-2 text-xs text-slate-400">
-                              このプロジェクトに紐づく商談はまだありません
-                            </p>
-                          ) : (
-                            prj.opportunities.map(renderOppRow)
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+              {/* Multi-Level Folder Tree */}
+              {folderTree.length > 0 && (
+                <div className="space-y-3">
+                  {folderTree.map((rootNode) => renderFolderNode(rootNode))}
                 </div>
               )}
 
-              {/* Standalone Opportunities */}
-              {standaloneOpps.length > 0 && (
-                <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                  <div className="border-b border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-600">
-                    単独商談（プロジェクト未紐づけ：{standaloneOpps.length}件）
+              {/* Root / Folderless Opportunities */}
+              {rootOpps.length > 0 && (
+                folderTree.length > 0 ? (
+                  <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                    <div className="border-b border-slate-100 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-600">
+                      直下の商談（フォルダ外：{rootOpps.length}件）
+                    </div>
+                    <div className="divide-y divide-slate-100 p-2">
+                      {rootOpps.map(renderOppRow)}
+                    </div>
                   </div>
-                  <div className="divide-y divide-slate-100 p-2">
-                    {standaloneOpps.map(renderOppRow)}
+                ) : (
+                  <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white p-1">
+                    {rootOpps.map(renderOppRow)}
                   </div>
-                </div>
+                )
               )}
 
-              {projects.length === 0 && standaloneOpps.length === 0 && (
-                <p className="text-sm text-slate-400">関連するプロジェクト・商談はまだありません</p>
+              {folderTree.length === 0 && rootOpps.length === 0 && (
+                <p className="text-sm text-slate-400">関連する商談はまだありません</p>
               )}
             </div>
           )}
@@ -747,31 +941,53 @@ export default function AccountDetailPage() {
         </form>
       </Modal>
 
-      {/* Create Project Modal */}
+      {/* Create / Edit Folder Modal */}
       <Modal
-        open={projectModalOpen}
-        onClose={() => setProjectModalOpen(false)}
-        title={`大プロジェクトを追加（${account.name}）`}
+        open={folderModalOpen}
+        onClose={() => {
+          setFolderModalOpen(false);
+          setEditingFolder(null);
+        }}
+        title={
+          editingFolder
+            ? `フォルダを編集（${editingFolder.name}）`
+            : `フォルダを作成（${account.name}）`
+        }
       >
-        <form onSubmit={handleCreateProject} className="space-y-4">
+        <form onSubmit={handleSaveFolder} className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
-              プロジェクト名 *
-            </label>
+            <label className="mb-1 block text-xs font-medium text-slate-700">フォルダ名 *</label>
             <input
               required
-              placeholder="例: 次世代EVプラットフォーム 2027量産計画"
-              value={projectForm.name}
-              onChange={(e) => setProjectForm({ ...projectForm, name: e.target.value })}
+              placeholder="例: 次世代EV計画 / 量産フェーズ / 2027年度案件 など"
+              value={folderForm.name}
+              onChange={(e) => setFolderForm({ ...folderForm, name: e.target.value })}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
             />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              親フォルダ（階層配置・任意）
+            </label>
+            <select
+              value={folderForm.parentProjectId}
+              onChange={(e) => setFolderForm({ ...folderForm, parentProjectId: e.target.value })}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
+            >
+              <option value="">最上位（取引先の直下）</option>
+              {editableParentOptions.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.indentLabel}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">ステータス</label>
               <select
-                value={projectForm.status}
-                onChange={(e) => setProjectForm({ ...projectForm, status: e.target.value })}
+                value={folderForm.status}
+                onChange={(e) => setFolderForm({ ...folderForm, status: e.target.value })}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
               >
                 {PROJECT_STATUSES.map((ps) => (
@@ -787,28 +1003,29 @@ export default function AccountDetailPage() {
               </label>
               <input
                 placeholder="例: 2026Q4〜2027Q4"
-                value={projectForm.targetPeriod}
-                onChange={(e) => setProjectForm({ ...projectForm, targetPeriod: e.target.value })}
+                value={folderForm.targetPeriod}
+                onChange={(e) => setFolderForm({ ...folderForm, targetPeriod: e.target.value })}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
               />
             </div>
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
-              プロジェクト概要・目的
-            </label>
+            <label className="mb-1 block text-xs font-medium text-slate-700">メモ（任意）</label>
             <textarea
-              rows={3}
-              value={projectForm.description}
-              onChange={(e) => setProjectForm({ ...projectForm, description: e.target.value })}
-              placeholder="プロジェクト全体のゴールや関連部門などをメモ..."
+              rows={2}
+              value={folderForm.description}
+              onChange={(e) => setFolderForm({ ...folderForm, description: e.target.value })}
+              placeholder="フォルダの概要や対象部門などをメモ..."
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={() => setProjectModalOpen(false)}
+              onClick={() => {
+                setFolderModalOpen(false);
+                setEditingFolder(null);
+              }}
               className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
             >
               キャンセル
@@ -817,20 +1034,20 @@ export default function AccountDetailPage() {
               type="submit"
               className="rounded-lg bg-[#0b5cab] px-4 py-2 text-sm font-medium text-white hover:bg-[#084887]"
             >
-              プロジェクトを作成
+              {editingFolder ? '変更を保存' : 'フォルダを作成'}
             </button>
           </div>
         </form>
       </Modal>
 
-      {/* Quick Add Opportunity to Project Modal */}
+      {/* Quick Add Opportunity Modal (Folder Optional) */}
       <Modal
-        open={Boolean(oppModalProject)}
-        onClose={() => setOppModalProject(null)}
-        title={`プロジェクトに商談を追加：${oppModalProject?.name ?? ''}`}
+        open={oppModalOpen}
+        onClose={() => setOppModalOpen(false)}
+        title={`商談を追加（${account.name}）`}
         maxWidthClass="max-w-xl"
       >
-        <form onSubmit={handleCreateProjectOpp} className="space-y-4">
+        <form onSubmit={handleCreateOpp} className="space-y-4">
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">商談名 *</label>
             <input
@@ -841,6 +1058,25 @@ export default function AccountDetailPage() {
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
             />
           </div>
+          {folders.length > 0 && (
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                所属フォルダ（任意）
+              </label>
+              <select
+                value={newOppForm.projectId}
+                onChange={(e) => setNewOppForm({ ...newOppForm, projectId: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
+              >
+                <option value="">フォルダに入れない（取引先直下）</option>
+                {flatFolderOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.indentLabel}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">事業区分</label>
@@ -924,7 +1160,7 @@ export default function AccountDetailPage() {
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={() => setOppModalProject(null)}
+              onClick={() => setOppModalOpen(false)}
               className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
             >
               キャンセル

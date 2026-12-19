@@ -91,7 +91,7 @@ export default function AccountsPage() {
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900">取引先管理</h1>
           <p className="text-sm text-slate-500">
-            グループ階層（親取引先）・大プロジェクト・顧客ランク・月間目標訪問回数を一元管理
+            グループ階層（親取引先）・案件フォルダ・顧客ランク・月間目標訪問回数を一元管理
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

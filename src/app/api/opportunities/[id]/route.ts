@@ -14,10 +14,15 @@ export async function GET(
       account: {
         include: {
           contacts: true,
-          projects: { select: { id: true, code: true, name: true, status: true }, orderBy: { updatedAt: 'desc' } },
+          projects: {
+            select: { id: true, code: true, name: true, status: true, parentProjectId: true },
+            orderBy: { createdAt: 'asc' },
+          },
         },
       },
-      project: { select: { id: true, code: true, name: true, status: true, targetPeriod: true } },
+      project: {
+        select: { id: true, code: true, name: true, status: true, targetPeriod: true, parentProjectId: true },
+      },
       owner: true,
       activities: {
         include: {

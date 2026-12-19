@@ -682,11 +682,50 @@ async function ensureExpandedDemoData() {
     update: {},
   });
 
-  // 2. Link existing demo opportunities to their Big Projects (only if projectId is currently null)
+  // 1b. Upsert 2-level nested child folders under アペックス・モビリティ (PRJ-2026-001)
+  const prjEvMass = await prisma.project.upsert({
+    where: { code: 'PRJ-2026-005' },
+    create: {
+      code: 'PRJ-2026-005',
+      name: '量産・立上げフェーズ',
+      status: 'ACTIVE',
+      targetPeriod: '2026Q4〜2027Q4',
+      description: 'パワーユニット量産採用および名古屋工場量産ライン立上げ支援をまとめるサブフォルダ。',
+      accountId: accAuto.id,
+      parentProjectId: prjEv.id,
+      ownerId: sato?.id ?? null,
+    },
+    update: {},
+  });
+
+  const prjEvProto = await prisma.project.upsert({
+    where: { code: 'PRJ-2026-006' },
+    create: {
+      code: 'PRJ-2026-006',
+      name: '試作・評価開発フェーズ',
+      status: 'ACTIVE',
+      targetPeriod: '2026Q4〜2027Q1',
+      description: '評価ベンチ・カスタムファームウェア開発など量産前の検証関連商談をまとめるサブフォルダ。',
+      accountId: accAuto.id,
+      parentProjectId: prjEv.id,
+      ownerId: sato?.id ?? null,
+    },
+    update: {},
+  });
+
+  // 2. Link existing demo opportunities to their folders (non-destructive)
   await Promise.all([
     prisma.opportunity.updateMany({
-      where: { code: 'OPP-2026-001', projectId: null },
-      data: { projectId: prjEv.id },
+      where: { code: 'OPP-2026-001', OR: [{ projectId: null }, { projectId: prjEv.id }] },
+      data: { projectId: prjEvMass.id },
+    }),
+    prisma.opportunity.updateMany({
+      where: { code: 'OPP-2026-006', OR: [{ projectId: null }, { projectId: prjEv.id }] },
+      data: { projectId: prjEvProto.id },
+    }),
+    prisma.opportunity.updateMany({
+      where: { code: 'OPP-2026-007', OR: [{ projectId: null }, { projectId: prjEv.id }] },
+      data: { projectId: prjEvMass.id },
     }),
     prisma.opportunity.updateMany({
       where: { code: 'OPP-2026-002', projectId: null },
@@ -708,7 +747,7 @@ async function ensureExpandedDemoData() {
       code: 'OPP-2026-006',
       name: 'EV制御ユニット評価ベンチ・カスタムファーム開発',
       accountId: accAuto.id,
-      projectId: prjEv.id,
+      projectId: prjEvProto.id,
       ownerId: sato?.id ?? null,
       businessCategory: 'CUSTOM_DEV',
       dealType: 'SPOT',
@@ -728,7 +767,7 @@ async function ensureExpandedDemoData() {
       code: 'OPP-2026-007',
       name: '量産ライン立上げ技術支援・品質監査サポート',
       accountId: accAuto.id,
-      projectId: prjEv.id,
+      projectId: prjEvMass.id,
       ownerId: sato?.id ?? null,
       businessCategory: 'SERVICE',
       dealType: 'SPOT',

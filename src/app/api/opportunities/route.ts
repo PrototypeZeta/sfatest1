@@ -24,13 +24,23 @@ export async function GET(request: NextRequest) {
               { code: { contains: q } },
               { account: { name: { contains: q } } },
               { project: { name: { contains: q } } },
+              { project: { parentProject: { name: { contains: q } } } },
             ],
           }
         : {}),
     },
     include: {
       account: true,
-      project: { select: { id: true, code: true, name: true, status: true, targetPeriod: true } },
+      project: {
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          status: true,
+          targetPeriod: true,
+          parentProjectId: true,
+        },
+      },
       owner: true,
       _count: { select: { activities: true, quotes: true, attachments: true } },
     },

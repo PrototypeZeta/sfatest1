@@ -60,18 +60,21 @@ model Account {
 }
 
 model Project {
-  id           String        @id @default(cuid())
-  code         String        @unique
-  name         String
-  status       String        @default("ACTIVE") // PLANNING, ACTIVE, ON_HOLD, COMPLETED
-  targetPeriod String?       // 例: 2026Q4〜2027Q2
-  description  String?
-  accountId    String
-  account      Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  ownerId      String?
-  owner        User?         @relation(fields: [ownerId], references: [id])
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id              String        @id @default(cuid())
+  code            String        @unique
+  name            String
+  status          String        @default("ACTIVE") // PLANNING, ACTIVE, ON_HOLD, COMPLETED
+  targetPeriod    String?       // 例: 2026Q4〜2027Q2
+  description     String?
+  accountId       String
+  account         Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  parentProjectId String?
+  parentProject   Project?      @relation("ProjectHierarchy", fields: [parentProjectId], references: [id], onDelete: SetNull)
+  childProjects   Project[]     @relation("ProjectHierarchy")
+  ownerId         String?
+  owner           User?         @relation(fields: [ownerId], references: [id])
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 
   opportunities Opportunity[]
 }

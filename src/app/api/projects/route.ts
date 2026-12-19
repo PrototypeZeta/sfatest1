@@ -10,6 +10,7 @@ export async function GET(request: NextRequest) {
     },
     include: {
       account: { select: { id: true, code: true, name: true } },
+      parentProject: { select: { id: true, code: true, name: true } },
       owner: { select: { id: true, name: true } },
       opportunities: {
         select: {
@@ -27,7 +28,7 @@ export async function GET(request: NextRequest) {
         orderBy: { updatedAt: 'desc' },
       },
     },
-    orderBy: { updatedAt: 'desc' },
+    orderBy: [{ createdAt: 'asc' }],
   });
 
   return NextResponse.json(projects);
@@ -36,17 +37,29 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const body = await request.json();
   if (!body.name || !body.accountId) {
-    return NextResponse.json({ error: 'プロジェクト名と取引先は必須です' }, { status: 400 });
+    return NextResponse.json({ error: 'フォルダ名と取引先は必須です' }, { status: 400 });
+  }
+
+  let parentProjectId: string | null = body.parentProjectId || null;
+  if (parentProjectId) {
+    const parent = await prisma.project.findUnique({
+      where: { id: parentProjectId },
+      select: { id: true, accountId: true },
+    });
+    if (!parent || parent.accountId !== body.accountId) {
+      parentProjectId = null;
+    }
   }
 
   const count = await prisma.project.count();
-  const code = `PRJ-${new Date().getFullYear()}-${String(count + 1).padStart(3, '0')}`;
+  const code = `FLD-${new Date().getFullYear()}-${String(count + 1).padStart(3, '0')}`;
 
   const project = await prisma.project.create({
     data: {
       code,
       name: String(body.name).trim(),
       accountId: body.accountId,
+      parentProjectId,
       ownerId: body.ownerId || null,
       status: body.status || 'ACTIVE',
       targetPeriod: body.targetPeriod || null,
@@ -54,6 +67,7 @@ export async function POST(request: NextRequest) {
     },
     include: {
       account: { select: { id: true, code: true, name: true } },
+      parentProject: { select: { id: true, code: true, name: true } },
       owner: { select: { id: true, name: true } },
       opportunities: true,
     },

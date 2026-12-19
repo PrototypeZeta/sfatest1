@@ -22,7 +22,7 @@ export async function GET(
             orderBy: { updatedAt: 'desc' },
           },
         },
-        orderBy: { updatedAt: 'desc' },
+        orderBy: { createdAt: 'asc' },
       },
       opportunities: {
         include: { owner: true, project: { select: { id: true, code: true, name: true, status: true } } },

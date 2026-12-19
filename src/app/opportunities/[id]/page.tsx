@@ -13,7 +13,7 @@ import {
   Paperclip,
   Target,
   Sparkles,
-  FolderKanban,
+  Folder,
 } from 'lucide-react';
 import { Modal } from '@/components/Modal';
 import { AttachmentPanel, AttachmentItem } from '@/components/AttachmentPanel';
@@ -32,6 +32,7 @@ import {
   getQuoteStatusLabel,
   getSalesTypeMeta,
 } from '@/lib/constants';
+import { flattenFolderOptions, getFolderPathLabel } from '@/lib/folderTree';
 
 interface CoachAdvice {
   mode: 'gemini' | 'analytics';
@@ -46,7 +47,14 @@ interface OppDetail {
   code: string;
   name: string;
   projectId?: string | null;
-  project?: { id: string; code: string; name: string; status: string; targetPeriod?: string | null } | null;
+  project?: {
+    id: string;
+    code: string;
+    name: string;
+    status: string;
+    targetPeriod?: string | null;
+    parentProjectId?: string | null;
+  } | null;
   businessCategory: string;
   dealType: string;
   salesType: string;
@@ -64,7 +72,13 @@ interface OppDetail {
   account: {
     id: string;
     name: string;
-    projects?: Array<{ id: string; code: string; name: string; status: string }>;
+    projects?: Array<{
+      id: string;
+      code: string;
+      name: string;
+      status: string;
+      parentProjectId?: string | null;
+    }>;
   };
   owner?: { id: string; name: string } | null;
   activities: Array<{
@@ -337,10 +351,10 @@ export default function OpportunityDetailPage() {
                 {opp.project && (
                   <Link
                     href={`/accounts/${opp.account.id}`}
-                    className="inline-flex items-center gap-1 rounded-md bg-sky-50 border border-sky-200 px-2 py-0.5 text-xs font-semibold text-[#0b5cab] hover:bg-sky-100"
+                    className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-xs font-semibold text-[#0b5cab] hover:bg-sky-100"
                   >
-                    <FolderKanban className="h-3.5 w-3.5" />
-                    {opp.project.name}
+                    <Folder className="h-3.5 w-3.5 shrink-0" />
+                    {getFolderPathLabel(opp.projectId, opp.account.projects || []) || opp.project.name}
                   </Link>
                 )}
               </div>
@@ -718,17 +732,17 @@ export default function OpportunityDetailPage() {
             </div>
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-medium text-slate-700">
-                所属する大プロジェクト（任意）
+                所属フォルダ（任意）
               </label>
               <select
                 value={editForm.projectId}
                 onChange={(e) => setEditForm({ ...editForm, projectId: e.target.value })}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               >
-                <option value="">プロジェクト未紐づけ（単独商談）</option>
-                {(opp.account.projects || []).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.code})
+                <option value="">フォルダに入れない（取引先直下）</option>
+                {flattenFolderOptions(opp.account.projects || []).map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.indentLabel}
                   </option>
                 ))}
               </select>
