@@ -13,6 +13,7 @@ import {
   Paperclip,
   Target,
   Sparkles,
+  FolderKanban,
 } from 'lucide-react';
 import { Modal } from '@/components/Modal';
 import { AttachmentPanel, AttachmentItem } from '@/components/AttachmentPanel';
@@ -44,6 +45,8 @@ interface OppDetail {
   id: string;
   code: string;
   name: string;
+  projectId?: string | null;
+  project?: { id: string; code: string; name: string; status: string; targetPeriod?: string | null } | null;
   businessCategory: string;
   dealType: string;
   salesType: string;
@@ -58,7 +61,11 @@ interface OppDetail {
   competitor?: string | null;
   nextStep?: string | null;
   description?: string | null;
-  account: { id: string; name: string };
+  account: {
+    id: string;
+    name: string;
+    projects?: Array<{ id: string; code: string; name: string; status: string }>;
+  };
   owner?: { id: string; name: string } | null;
   activities: Array<{
     id: string;
@@ -91,6 +98,7 @@ export default function OpportunityDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [editForm, setEditForm] = useState({
     name: '',
+    projectId: '',
     businessCategory: 'PRODUCT_SALES',
     dealType: 'SPOT',
     salesType: 'NEW_BUSINESS',
@@ -140,6 +148,7 @@ export default function OpportunityDetailPage() {
       setOpp(data);
       setEditForm({
         name: data.name,
+        projectId: data.projectId ?? '',
         businessCategory: data.businessCategory || 'PRODUCT_SALES',
         dealType: data.dealType || 'SPOT',
         salesType: data.salesType || 'NEW_BUSINESS',
@@ -318,12 +327,23 @@ export default function OpportunityDetailPage() {
                 </span>
               </div>
               <h1 className="mt-1 text-xl font-bold text-slate-900">{opp.name}</h1>
-              <Link
-                href={`/accounts/${opp.account.id}`}
-                className="text-sm font-medium text-[#0b5cab] hover:underline"
-              >
-                {opp.account.name}
-              </Link>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-sm">
+                <Link
+                  href={`/accounts/${opp.account.id}`}
+                  className="font-medium text-[#0b5cab] hover:underline"
+                >
+                  {opp.account.name}
+                </Link>
+                {opp.project && (
+                  <Link
+                    href={`/accounts/${opp.account.id}`}
+                    className="inline-flex items-center gap-1 rounded-md bg-sky-50 border border-sky-200 px-2 py-0.5 text-xs font-semibold text-[#0b5cab] hover:bg-sky-100"
+                  >
+                    <FolderKanban className="h-3.5 w-3.5" />
+                    {opp.project.name}
+                  </Link>
+                )}
+              </div>
             </div>
           </div>
 
@@ -695,6 +715,23 @@ export default function OpportunityDetailPage() {
                 onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                所属する大プロジェクト（任意）
+              </label>
+              <select
+                value={editForm.projectId}
+                onChange={(e) => setEditForm({ ...editForm, projectId: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              >
+                <option value="">プロジェクト未紐づけ（単独商談）</option>
+                {(opp.account.projects || []).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.code})
+                  </option>
+                ))}
+              </select>
             </div>
             {/* 3-Axis Classification */}
             <div className="sm:col-span-2 grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-3">

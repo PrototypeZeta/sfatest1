@@ -1,0 +1,63 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
+
+export async function GET(request: NextRequest) {
+  const accountId = request.nextUrl.searchParams.get('accountId')?.trim();
+
+  const projects = await prisma.project.findMany({
+    where: {
+      ...(accountId ? { accountId } : {}),
+    },
+    include: {
+      account: { select: { id: true, code: true, name: true } },
+      owner: { select: { id: true, name: true } },
+      opportunities: {
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          businessCategory: true,
+          dealType: true,
+          salesType: true,
+          stage: true,
+          probability: true,
+          amount: true,
+          closeDate: true,
+        },
+        orderBy: { updatedAt: 'desc' },
+      },
+    },
+    orderBy: { updatedAt: 'desc' },
+  });
+
+  return NextResponse.json(projects);
+}
+
+export async function POST(request: NextRequest) {
+  const body = await request.json();
+  if (!body.name || !body.accountId) {
+    return NextResponse.json({ error: 'プロジェクト名と取引先は必須です' }, { status: 400 });
+  }
+
+  const count = await prisma.project.count();
+  const code = `PRJ-${new Date().getFullYear()}-${String(count + 1).padStart(3, '0')}`;
+
+  const project = await prisma.project.create({
+    data: {
+      code,
+      name: String(body.name).trim(),
+      accountId: body.accountId,
+      ownerId: body.ownerId || null,
+      status: body.status || 'ACTIVE',
+      targetPeriod: body.targetPeriod || null,
+      description: body.description || null,
+    },
+    include: {
+      account: { select: { id: true, code: true, name: true } },
+      owner: { select: { id: true, name: true } },
+      opportunities: true,
+    },
+  });
+
+  return NextResponse.json(project, { status: 201 });
+}

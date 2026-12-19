@@ -23,6 +23,7 @@ model User {
 
   accounts      Account[]
   leads         Lead[]
+  projects      Project[]
   opportunities Opportunity[]
   activities    Activity[]
   attachments   Attachment[]
@@ -51,10 +52,28 @@ model Account {
   updatedAt          DateTime      @updatedAt
 
   contacts      Contact[]
+  projects      Project[]
   opportunities Opportunity[]
   activities    Activity[]
   quotes        Quote[]
   attachments   Attachment[]
+}
+
+model Project {
+  id           String        @id @default(cuid())
+  code         String        @unique
+  name         String
+  status       String        @default("ACTIVE") // PLANNING, ACTIVE, ON_HOLD, COMPLETED
+  targetPeriod String?       // 例: 2026Q4〜2027Q2
+  description  String?
+  accountId    String
+  account      Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  ownerId      String?
+  owner        User?         @relation(fields: [ownerId], references: [id])
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  opportunities Opportunity[]
 }
 
 model Contact {
@@ -102,6 +121,8 @@ model Opportunity {
   name               String
   accountId          String
   account            Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  projectId          String?
+  project            Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
   ownerId            String?
   owner              User?     @relation(fields: [ownerId], references: [id])
   businessCategory   String    @default("PRODUCT_SALES") // PRODUCT_SALES (製品販売/製販), CUSTOM_DEV (受託・カスタム), SERVICE (サービス・導入支援), MAINTENANCE (保守・サポート), SUBSCRIPTION (ライセンス・SaaS)

@@ -11,7 +11,13 @@ export async function GET(
   const opportunity = await prisma.opportunity.findUnique({
     where: { id },
     include: {
-      account: { include: { contacts: true } },
+      account: {
+        include: {
+          contacts: true,
+          projects: { select: { id: true, code: true, name: true, status: true }, orderBy: { updatedAt: 'desc' } },
+        },
+      },
+      project: { select: { id: true, code: true, name: true, status: true, targetPeriod: true } },
       owner: true,
       activities: {
         include: {
@@ -50,6 +56,7 @@ export async function PATCH(
     where: { id },
     data: {
       ...(body.name !== undefined ? { name: body.name } : {}),
+      ...(body.projectId !== undefined ? { projectId: body.projectId || null } : {}),
       ...(body.businessCategory !== undefined ? { businessCategory: body.businessCategory } : {}),
       ...(body.dealType !== undefined ? { dealType: body.dealType } : {}),
       ...(body.salesType !== undefined ? { salesType: body.salesType } : {}),

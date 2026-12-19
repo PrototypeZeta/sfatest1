@@ -14,7 +14,20 @@ export async function GET(
       parentAccount: true,
       childAccounts: true,
       contacts: { orderBy: [{ isKeyPerson: 'desc' }, { createdAt: 'desc' }] },
-      opportunities: { include: { owner: true }, orderBy: { updatedAt: 'desc' } },
+      projects: {
+        include: {
+          owner: true,
+          opportunities: {
+            include: { owner: true },
+            orderBy: { updatedAt: 'desc' },
+          },
+        },
+        orderBy: { updatedAt: 'desc' },
+      },
+      opportunities: {
+        include: { owner: true, project: { select: { id: true, code: true, name: true, status: true } } },
+        orderBy: { updatedAt: 'desc' },
+      },
       activities: {
         include: { owner: true, opportunity: true, attachments: true },
         orderBy: { activityDate: 'desc' },

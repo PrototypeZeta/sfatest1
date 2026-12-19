@@ -2,8 +2,9 @@
 
 import React, { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus, ArrowRightCircle, Search, Flame } from 'lucide-react';
+import { Plus, ArrowRightCircle, Search, Flame, Camera } from 'lucide-react';
 import { Modal } from '@/components/Modal';
+import { BusinessCardScanModal } from '@/components/BusinessCardScanModal';
 import {
   LEAD_STATUSES,
   LEAD_SOURCES,
@@ -42,6 +43,7 @@ export default function LeadsPage() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
+  const [cardModalOpen, setCardModalOpen] = useState(false);
   const [convertingId, setConvertingId] = useState<string | null>(null);
 
   const [form, setForm] = useState({
@@ -127,15 +129,32 @@ export default function LeadsPage() {
             見込み顧客の獲得から商談化（取引先・担当者・商談への一括コンバート）までを管理
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setModalOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b5cab] px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#084887]"
-        >
-          <Plus className="h-4 w-4" />
-          新規リード登録
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setCardModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3.5 py-2 text-sm font-semibold text-[#0b5cab] hover:bg-sky-100"
+          >
+            <Camera className="h-4 w-4" />
+            名刺スキャン登録
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b5cab] px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#084887]"
+          >
+            <Plus className="h-4 w-4" />
+            新規リード登録
+          </button>
+        </div>
       </div>
+
+      <BusinessCardScanModal
+        open={cardModalOpen}
+        onClose={() => setCardModalOpen(false)}
+        defaultMode="LEAD"
+        onRegistered={() => loadData()}
+      />
 
       {/* Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">

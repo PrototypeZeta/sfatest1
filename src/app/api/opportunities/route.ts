@@ -8,6 +8,7 @@ export async function GET(request: NextRequest) {
   const businessCategory = request.nextUrl.searchParams.get('businessCategory');
   const dealType = request.nextUrl.searchParams.get('dealType');
   const salesType = request.nextUrl.searchParams.get('salesType');
+  const projectId = request.nextUrl.searchParams.get('projectId');
 
   const opportunities = await prisma.opportunity.findMany({
     where: {
@@ -15,18 +16,21 @@ export async function GET(request: NextRequest) {
       ...(businessCategory && businessCategory !== 'ALL' ? { businessCategory } : {}),
       ...(dealType && dealType !== 'ALL' ? { dealType } : {}),
       ...(salesType && salesType !== 'ALL' ? { salesType } : {}),
+      ...(projectId && projectId !== 'ALL' ? { projectId } : {}),
       ...(q
         ? {
             OR: [
               { name: { contains: q } },
               { code: { contains: q } },
               { account: { name: { contains: q } } },
+              { project: { name: { contains: q } } },
             ],
           }
         : {}),
     },
     include: {
       account: true,
+      project: { select: { id: true, code: true, name: true, status: true, targetPeriod: true } },
       owner: true,
       _count: { select: { activities: true, quotes: true, attachments: true } },
     },
@@ -48,6 +52,7 @@ export async function POST(request: NextRequest) {
       code,
       name: body.name,
       accountId: body.accountId,
+      projectId: body.projectId || null,
       ownerId: body.ownerId || null,
       businessCategory: body.businessCategory || 'PRODUCT_SALES',
       dealType: body.dealType || 'SPOT',

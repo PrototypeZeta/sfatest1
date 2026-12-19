@@ -13,13 +13,15 @@ import {
   ArrowUpRight,
   FlaskConical,
   ExternalLink,
+  Camera,
+  Image as ImageIcon,
 } from 'lucide-react';
 
 interface SampleDoc {
   id: string;
   downloadName: string;
   href: string;
-  format: 'DOCX' | 'XLSX' | 'PDF';
+  format: 'DOCX' | 'XLSX' | 'PDF' | 'PNG';
   size: string;
   title: string;
   description: string;
@@ -37,6 +39,49 @@ interface SampleGroup {
 }
 
 const SAMPLE_GROUPS: SampleGroup[] = [
+  {
+    key: 'business-cards',
+    title: '名刺スキャン AI自動登録テスト用（画像）',
+    subtitle:
+      '「取引先」「取引先責任者」「リード」画面の「名刺スキャン登録」ボタンへアップロードすると、会社情報と個人情報を自動抽出します',
+    icon: Camera,
+    targetHref: '/accounts',
+    targetLabel: '取引先（名刺スキャン）を開く',
+    docs: [
+      {
+        id: '10',
+        downloadName: '10_サンプル名刺_01_既存取引先マッチ確認用.png',
+        href: '/demo-files/10_card_01_apex_existing.png',
+        format: 'PNG',
+        size: '51 KB',
+        title: '名刺①：アペックス・モビリティ（既存取引先マッチ用）',
+        description:
+          '既に登録済みの取引先と自動一致し、会社を重複作成せずに新しい担当者（森田部長）だけ追加される挙動を確認できます。',
+        highlight: '重複防止デモにおすすめ',
+      },
+      {
+        id: '11',
+        downloadName: '11_サンプル名刺_02_新規取引先登録用.png',
+        href: '/demo-files/11_card_02_aoba_new.png',
+        format: 'PNG',
+        size: '56 KB',
+        title: '名刺②：青葉精密エンジニアリング（新規取引先＋担当者同時登録）',
+        description:
+          '未登録の会社名刺。取引先と顧客担当者（藤本室長）をワンクリックで同時作成し、名刺画像も添付保存できます。',
+        highlight: '新規同時登録デモ用',
+      },
+      {
+        id: '12',
+        downloadName: '12_サンプル名刺_03_英語名刺グローバル顧客用.png',
+        href: '/demo-files/12_card_03_pacific_english.png',
+        format: 'PNG',
+        size: '47 KB',
+        title: '名刺③：Pacific Robotics Systems（英語名刺）',
+        description:
+          '海外顧客の英語名刺。英語社名・VP役職・海外電話番号・住所の自動読み取りテストに使えます。',
+      },
+    ],
+  },
   {
     key: 'ai-activity',
     title: 'AI 商談記録・自動入力テスト用',
@@ -182,6 +227,14 @@ function FormatBadge({ format }: { format: SampleDoc['format'] }) {
       </span>
     );
   }
+  if (format === 'PNG') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700 border border-violet-200">
+        <ImageIcon className="h-3 w-3" />
+        画像 (.png)
+      </span>
+    );
+  }
   return (
     <span className="inline-flex items-center gap-1 rounded bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 border border-rose-200">
       <FileType className="h-3 w-3" />
@@ -263,6 +316,16 @@ export default function SamplesPage() {
                         </div>
                         <span className="text-[11px] font-mono text-slate-400">{doc.size}</span>
                       </div>
+                      {doc.format === 'PNG' && (
+                        <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={doc.href}
+                            alt={doc.title}
+                            className="h-32 w-full object-contain bg-slate-50"
+                          />
+                        </div>
+                      )}
                       <div>
                         <h3 className="text-sm font-semibold text-slate-900">{doc.title}</h3>
                         <p className="mt-0.5 font-mono text-[11px] text-slate-400 break-all">
@@ -281,7 +344,7 @@ export default function SamplesPage() {
                         <Download className="h-3.5 w-3.5" />
                         ダウンロード
                       </a>
-                      {doc.format === 'PDF' && (
+                      {(doc.format === 'PDF' || doc.format === 'PNG') && (
                         <a
                           href={doc.href}
                           target="_blank"

@@ -2,8 +2,9 @@
 
 import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
-import { Plus, Search, Star } from 'lucide-react';
+import { Plus, Search, Star, Camera } from 'lucide-react';
 import { Modal } from '@/components/Modal';
+import { BusinessCardScanModal } from '@/components/BusinessCardScanModal';
 
 interface Contact {
   id: string;
@@ -27,6 +28,7 @@ export default function ContactsPage() {
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
+  const [cardModalOpen, setCardModalOpen] = useState(false);
 
   const [form, setForm] = useState({
     accountId: '',
@@ -86,15 +88,32 @@ export default function ContactsPage() {
           <h1 className="text-xl font-bold tracking-tight text-slate-900">取引先責任者</h1>
           <p className="text-sm text-slate-500">顧客側の決裁者・キーマン・面談担当者を管理</p>
         </div>
-        <button
-          type="button"
-          onClick={() => setModalOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b5cab] px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#084887]"
-        >
-          <Plus className="h-4 w-4" />
-          新規責任者登録
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setCardModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3.5 py-2 text-sm font-semibold text-[#0b5cab] hover:bg-sky-100"
+          >
+            <Camera className="h-4 w-4" />
+            名刺スキャン登録
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b5cab] px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#084887]"
+          >
+            <Plus className="h-4 w-4" />
+            新規責任者登録
+          </button>
+        </div>
       </div>
+
+      <BusinessCardScanModal
+        open={cardModalOpen}
+        onClose={() => setCardModalOpen(false)}
+        defaultMode="ACCOUNT_CONTACT"
+        onRegistered={() => loadData()}
+      />
 
       <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
         <div className="text-xs font-medium text-slate-500">全 {contacts.length} 名</div>

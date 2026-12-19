@@ -148,6 +148,17 @@ export function getActivityTypeLabel(type: string) {
   return ACTIVITY_TYPES.find((t) => t.key === type)?.label ?? type;
 }
 
+export const PROJECT_STATUSES = [
+  { key: 'PLANNING', label: '企画・構想中', badgeClass: 'bg-slate-100 text-slate-700 border border-slate-200' },
+  { key: 'ACTIVE', label: '進行中', badgeClass: 'bg-blue-50 text-[#0b5cab] border border-blue-200' },
+  { key: 'ON_HOLD', label: '保留', badgeClass: 'bg-amber-50 text-amber-700 border border-amber-200' },
+  { key: 'COMPLETED', label: '完了', badgeClass: 'bg-emerald-50 text-emerald-700 border border-emerald-200' },
+] as const;
+
+export function getProjectStatusMeta(status?: string | null) {
+  return PROJECT_STATUSES.find((p) => p.key === status) ?? PROJECT_STATUSES[1];
+}
+
 export function getQuoteStatusLabel(status: string) {
   return QUOTE_STATUSES.find((s) => s.key === status)?.label ?? status;
 }

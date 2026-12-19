@@ -76,7 +76,8 @@ async function main() {
       where: { code: 'OPP-2026-005', businessCategory: 'PRODUCT_SALES', salesType: 'NEW_BUSINESS' },
       data: { businessCategory: 'CUSTOM_DEV', salesType: 'NEW_BUSINESS' },
     });
-    console.log(`Database already has ${existingUsers} users. Applied non-destructive backfill.`);
+    await ensureExpandedDemoData();
+    console.log(`Database already has ${existingUsers} users. Applied non-destructive backfill & demo expansion.`);
     return;
   }
 
@@ -596,7 +597,409 @@ async function main() {
     },
   });
 
+  await ensureExpandedDemoData();
   console.log('Seed completed successfully!');
+}
+
+async function ensureExpandedDemoData() {
+  const now = new Date();
+  const daysFromNow = (d: number) => new Date(now.getTime() + d * 86400000);
+
+  const [tanaka, sato, suzuki, accHoldings, accAuto, accNova, accHorizon, accKanto] =
+    await Promise.all([
+      prisma.user.findUnique({ where: { code: 'EMP-001' } }),
+      prisma.user.findUnique({ where: { code: 'EMP-002' } }),
+      prisma.user.findUnique({ where: { code: 'EMP-003' } }),
+      prisma.account.findUnique({ where: { code: 'ACC-1001' } }),
+      prisma.account.findUnique({ where: { code: 'ACC-1002' } }),
+      prisma.account.findUnique({ where: { code: 'ACC-1003' } }),
+      prisma.account.findUnique({ where: { code: 'ACC-1004' } }),
+      prisma.account.findUnique({ where: { code: 'ACC-1005' } }),
+    ]);
+
+  if (!accHoldings || !accAuto || !accHorizon || !accKanto) {
+    return;
+  }
+
+  // 1. Upsert 4 Account-level Big Projects
+  const prjEv = await prisma.project.upsert({
+    where: { code: 'PRJ-2026-001' },
+    create: {
+      code: 'PRJ-2026-001',
+      name: '次世代EVプラットフォーム 2027量産計画',
+      status: 'ACTIVE',
+      targetPeriod: '2026Q4〜2027Q4',
+      description:
+        'アペックス・モビリティ向け次世代EV制御ユニットの量産採用から評価ベンチ受託開発・量産立上げ技術支援までを束ねる基幹プロジェクト。',
+      accountId: accAuto.id,
+      ownerId: sato?.id ?? null,
+    },
+    update: {},
+  });
+
+  const prjGroupDx = await prisma.project.upsert({
+    where: { code: 'PRJ-2026-002' },
+    create: {
+      code: 'PRJ-2026-002',
+      name: 'グループ全社 DX・営業調達データ統合計画',
+      status: 'ACTIVE',
+      targetPeriod: '2026Q3〜2027Q2',
+      description:
+        'ホールディングス傘下5社の営業・調達・見積ワークフローを標準化し、SaaS分析基盤とERP連携保守まで一括展開する全社計画。',
+      accountId: accHoldings.id,
+      ownerId: tanaka?.id ?? null,
+    },
+    update: {},
+  });
+
+  const prjBattery = await prisma.project.upsert({
+    where: { code: 'PRJ-2026-003' },
+    create: {
+      code: 'PRJ-2026-003',
+      name: '九州・東北エリア大型蓄電所 増設プロジェクト',
+      status: 'ACTIVE',
+      targetPeriod: '2027Q1〜2028Q1',
+      description:
+        '再生可能エネルギー系統用蓄電所の第1期追加納入〜第2期量産採用・遠隔予防保守までを包括するエネルギー事業大型案件群。',
+      accountId: accHorizon.id,
+      ownerId: suzuki?.id ?? null,
+    },
+    update: {},
+  });
+
+  const prjWarehouse = await prisma.project.upsert({
+    where: { code: 'PRJ-2026-004' },
+    create: {
+      code: 'PRJ-2026-004',
+      name: '横浜次世代自動倉庫 オートメーション化計画',
+      status: 'PLANNING',
+      targetPeriod: '2027Q2〜2027Q4',
+      description:
+        '自動倉庫ロボット制御連携ソフトウェアの受託開発と、現場エッジゲートウェイ機器の一括導入を並行推進。',
+      accountId: accKanto.id,
+      ownerId: tanaka?.id ?? null,
+    },
+    update: {},
+  });
+
+  // 2. Link existing demo opportunities to their Big Projects (only if projectId is currently null)
+  await Promise.all([
+    prisma.opportunity.updateMany({
+      where: { code: 'OPP-2026-001', projectId: null },
+      data: { projectId: prjEv.id },
+    }),
+    prisma.opportunity.updateMany({
+      where: { code: 'OPP-2026-002', projectId: null },
+      data: { projectId: prjGroupDx.id },
+    }),
+    prisma.opportunity.updateMany({
+      where: { code: 'OPP-2026-004', projectId: null },
+      data: { projectId: prjBattery.id },
+    }),
+    prisma.opportunity.updateMany({
+      where: { code: 'OPP-2026-005', projectId: null },
+      data: { projectId: prjWarehouse.id },
+    }),
+  ]);
+
+  // 3. Upsert 7 additional realistic Opportunities across all 3 axes & stages
+  const extraOpps = [
+    {
+      code: 'OPP-2026-006',
+      name: 'EV制御ユニット評価ベンチ・カスタムファーム開発',
+      accountId: accAuto.id,
+      projectId: prjEv.id,
+      ownerId: sato?.id ?? null,
+      businessCategory: 'CUSTOM_DEV',
+      dealType: 'SPOT',
+      salesType: 'EXISTING_EXPANSION',
+      stage: 'PROPOSAL',
+      probability: 55,
+      amount: 6800000,
+      closeDate: daysFromNow(32),
+      rank: 'A',
+      monthlyVisitTarget: 2,
+      competitor: '独立系受託開発ベンダーD社',
+      nextStep: '仕様書レビューとテストベンチ工数見積の提出',
+      nextActionDate: daysFromNow(4),
+      description: '量産ユニットの信頼性検証を自動化するカスタムファームウェアおよび検査治具ソフトの受託開発。',
+    },
+    {
+      code: 'OPP-2026-007',
+      name: '量産ライン立上げ技術支援・品質監査サポート',
+      accountId: accAuto.id,
+      projectId: prjEv.id,
+      ownerId: sato?.id ?? null,
+      businessCategory: 'SERVICE',
+      dealType: 'SPOT',
+      salesType: 'EXISTING_EXPANSION',
+      stage: 'DISCOVERY',
+      probability: 30,
+      amount: 4200000,
+      closeDate: daysFromNow(65),
+      rank: 'B',
+      monthlyVisitTarget: 1,
+      nextStep: '品質保証部門との現地立会いスケジュール調整',
+      nextActionDate: daysFromNow(9),
+      description: '名古屋工場の2027年量産ライン稼働に向けた技術指導・品質監査対応パッケージ。',
+    },
+    {
+      code: 'OPP-2026-008',
+      name: 'グループ5社向け分析ダッシュボード SaaS年間ライセンス',
+      accountId: accHoldings.id,
+      projectId: prjGroupDx.id,
+      ownerId: tanaka?.id ?? null,
+      businessCategory: 'SUBSCRIPTION',
+      dealType: 'RECURRING',
+      salesType: 'EXISTING_EXPANSION',
+      stage: 'NEGOTIATION',
+      probability: 80,
+      amount: 9600000,
+      closeDate: daysFromNow(22),
+      rank: 'A',
+      monthlyVisitTarget: 2,
+      competitor: '海外BIツールE社',
+      nextStep: '情報システム部セキュリティチェックシート最終承認',
+      nextActionDate: daysFromNow(2),
+      description: 'グループ役員・営業部長120ID向けのクラウド分析ライセンス（年額契約）。',
+    },
+    {
+      code: 'OPP-2026-009',
+      name: '既存基幹ERP連携アダプタ保守・運用サポート',
+      accountId: accHoldings.id,
+      projectId: prjGroupDx.id,
+      ownerId: tanaka?.id ?? null,
+      businessCategory: 'MAINTENANCE',
+      dealType: 'RECURRING',
+      salesType: 'RENEWAL',
+      stage: 'CLOSED_WON',
+      probability: 100,
+      amount: 5400000,
+      closeDate: daysFromNow(-12),
+      rank: 'A',
+      monthlyVisitTarget: 1,
+      nextStep: '次期アップデート計画の四半期レビュー設定',
+      description: '既存ERPと営業データ基盤をつなぐ連携ミドルウェアの年間24時間保守契約更新。',
+    },
+    {
+      code: 'OPP-2026-010',
+      name: '既設蓄電所リモート遠隔監視・予防保守契約',
+      accountId: accHorizon.id,
+      projectId: prjBattery.id,
+      ownerId: suzuki?.id ?? null,
+      businessCategory: 'MAINTENANCE',
+      dealType: 'RECURRING',
+      salesType: 'EXISTING_EXPANSION',
+      stage: 'NEGOTIATION',
+      probability: 80,
+      amount: 6200000,
+      closeDate: daysFromNow(15),
+      rank: 'A',
+      monthlyVisitTarget: 2,
+      competitor: '現地保守代理店F社',
+      nextStep: 'SLA（復旧時間保証）条項の法務確認完了',
+      nextActionDate: daysFromNow(3),
+      description: '既設3拠点の蓄電所に対する常時テレメトリ監視と年2回の定期点検パック。',
+    },
+    {
+      code: 'OPP-2026-011',
+      name: '第1期蓄電所向け冷却モジュール追加納入',
+      accountId: accHorizon.id,
+      projectId: prjBattery.id,
+      ownerId: suzuki?.id ?? null,
+      businessCategory: 'PRODUCT_SALES',
+      dealType: 'SPOT',
+      salesType: 'EXISTING_EXPANSION',
+      stage: 'CLOSED_WON',
+      probability: 100,
+      amount: 11800000,
+      closeDate: daysFromNow(-8),
+      rank: 'A',
+      monthlyVisitTarget: 1,
+      nextStep: '来月納品分40台の出荷検査成績書送付',
+      description: '夏季ピーク負荷対策としての高効率冷却モジュール追加採用。第2期量産への重要実績。',
+    },
+    {
+      code: 'OPP-2026-012',
+      name: '自動倉庫向けエッジゲートウェイ機器一括導入',
+      accountId: accKanto.id,
+      projectId: prjWarehouse.id,
+      ownerId: tanaka?.id ?? null,
+      businessCategory: 'PRODUCT_SALES',
+      dealType: 'MASS_PRODUCTION',
+      salesType: 'NEW_BUSINESS',
+      stage: 'PROPOSAL',
+      probability: 55,
+      amount: 13200000,
+      closeDate: daysFromNow(52),
+      rank: 'B',
+      monthlyVisitTarget: 3,
+      massProdStartMonth: '2027-06',
+      annualVolume: 8500,
+      competitor: '台湾系IPCメーカーG社',
+      nextStep: '横浜倉庫での耐ノイズ実機テスト実施',
+      nextActionDate: daysFromNow(6),
+      description: '全国6拠点の自動倉庫へ横展開予定の産業用エッジゲートウェイ機器。',
+    },
+  ];
+
+  const oppMap: Record<string, string> = {};
+  for (const data of extraOpps) {
+    const opp = await prisma.opportunity.upsert({
+      where: { code: data.code },
+      create: data,
+      update: {},
+    });
+    oppMap[data.code] = opp.id;
+  }
+
+  // Also fetch original opps for activity linking
+  const existingOpps = await prisma.opportunity.findMany({
+    where: { code: { in: ['OPP-2026-001', 'OPP-2026-002', 'OPP-2026-003', 'OPP-2026-004', 'OPP-2026-005'] } },
+    select: { id: true, code: true },
+  });
+  for (const o of existingOpps) {
+    oppMap[o.code] = o.id;
+  }
+
+  // 4. Add 10 realistic Activities (idempotent by subject)
+  const extraActivities = [
+    {
+      type: 'VISIT',
+      subject: 'EV評価ベンチ仕様レビューおよび開発スケジュール合意',
+      description:
+        '中村チーフエンジニアと技術仕様を詳細確認。CAN-FD通信ログ自動解析機能の追加要望を受領。来週中に修正見積を提示予定。',
+      activityDate: daysFromNow(-1),
+      nextActionDate: daysFromNow(4),
+      attendees: '中村 由紀 氏（次世代開発本部）',
+      companions: '技術開発部 山口',
+      accountId: accAuto.id,
+      opportunityId: oppMap['OPP-2026-006'] ?? null,
+      ownerId: sato?.id ?? null,
+    },
+    {
+      type: 'ONLINE',
+      subject: '量産ライン品質監査チェックリスト事前すり合わせ',
+      description:
+        '名古屋工場の品質保証担当とWeb会議。量産開始6ヶ月前までに工程監査（IATF準拠）の事前リハーサルを実施する方針で合意。',
+      activityDate: daysFromNow(-4),
+      nextActionDate: daysFromNow(9),
+      attendees: '名古屋工場 品質保証課 斉藤 氏',
+      accountId: accAuto.id,
+      opportunityId: oppMap['OPP-2026-007'] ?? null,
+      ownerId: sato?.id ?? null,
+    },
+    {
+      type: 'VISIT',
+      subject: 'グループ5社SaaS導入 情報システム部セキュリティ説明会',
+      description:
+        '高橋部長・情シス責任者へSOC2対応・監査ログ・SSO連携構成を説明。懸念点はすべて解消し、来週の稟議回付が確定。',
+      activityDate: daysFromNow(-2),
+      nextActionDate: daysFromNow(2),
+      attendees: '高橋 誠 氏（経営企画部長）、情報システム部 課長',
+      companions: 'SE担当 松本',
+      accountId: accHoldings.id,
+      opportunityId: oppMap['OPP-2026-008'] ?? null,
+      ownerId: tanaka?.id ?? null,
+    },
+    {
+      type: 'EMAIL',
+      subject: 'ERP連携保守更新 契約書締結および請求スケジュール送付',
+      description:
+        '年間保守契約の更新手続きが完了。四半期ごとのパフォーマンス点検レポート提出日程を共有済み。',
+      activityDate: daysFromNow(-10),
+      attendees: '高橋 誠 氏（経営企画部）',
+      accountId: accHoldings.id,
+      opportunityId: oppMap['OPP-2026-009'] ?? null,
+      ownerId: tanaka?.id ?? null,
+    },
+    {
+      type: 'VISIT',
+      subject: '蓄電所リモート監視SLA条項および年次点検プラン協議',
+      description:
+        '渡辺課長・保守責任者と面談。異常検知時の4時間以内一次応答SLAを高く評価いただき、競合F社より優位に進行。',
+      activityDate: daysFromNow(-3),
+      nextActionDate: daysFromNow(3),
+      attendees: '渡辺 直樹 氏（調達部課長）、保守運用チーム2名',
+      accountId: accHorizon.id,
+      opportunityId: oppMap['OPP-2026-010'] ?? null,
+      ownerId: suzuki?.id ?? null,
+    },
+    {
+      type: 'CALL',
+      subject: '第1期冷却モジュール40台の納期確定・検査書類確認',
+      description:
+        '出荷予定日の最終確認を完了。現場から「第2期蓄電所でも同シリーズを標準採用したい」との前向きなコメントを獲得。',
+      activityDate: daysFromNow(-6),
+      attendees: '渡辺 直樹 氏（調達部）',
+      accountId: accHorizon.id,
+      opportunityId: oppMap['OPP-2026-011'] ?? null,
+      ownerId: suzuki?.id ?? null,
+    },
+    {
+      type: 'VISIT',
+      subject: '横浜自動倉庫 現地環境調査・エッジ機器設置ポイント確認',
+      description:
+        '伊藤室長と倉庫現場を視察。フォークリフト周辺の無線干渉対策として金属筐体・有線冗長モデルを提案し高評価。来週実機テストを実施。',
+      activityDate: daysFromNow(-2),
+      nextActionDate: daysFromNow(6),
+      attendees: '伊藤 沙織 氏（DX推進室長）、倉庫現場主任',
+      companions: 'フィールドエンジニア 木村',
+      accountId: accKanto.id,
+      opportunityId: oppMap['OPP-2026-012'] ?? null,
+      ownerId: tanaka?.id ?? null,
+    },
+    {
+      type: 'ONLINE',
+      subject: 'WMS連携API仕様ヒアリング（自動倉庫制御案件）',
+      description:
+        '既存WMSのREST API仕様書を受領。リアルタイム在庫同期のボトルネック箇所を特定し、次回提案書に反映する。',
+      activityDate: daysFromNow(-5),
+      nextActionDate: daysFromNow(8),
+      attendees: '伊藤 沙織 氏（DX推進室長）',
+      accountId: accKanto.id,
+      opportunityId: oppMap['OPP-2026-005'] ?? null,
+      ownerId: tanaka?.id ?? null,
+    },
+    {
+      type: 'ONLINE',
+      subject: '定例サクセスMTG・追加データセンター監視のアップセル打診',
+      description:
+        '小林マネージャーより現行監視パッケージの安定稼働に満足との評価。大阪リージョン新設に伴う追加契約の検討を開始。',
+      activityDate: daysFromNow(-3),
+      nextActionDate: daysFromNow(14),
+      attendees: '小林 亮太 氏（インフラ基盤部マネージャー）',
+      accountId: accNova?.id ?? accHoldings.id,
+      opportunityId: oppMap['OPP-2026-003'] ?? null,
+      ownerId: sato?.id ?? null,
+    },
+    {
+      type: 'TASK',
+      subject: '競合A社とのTCO（5年総保有コスト）比較シート作成',
+      description:
+        'パワーユニット量産案件の最終価格交渉に向け、初期単価差を故障率低下と保守工数削減で逆転する試算シートを準備。',
+      activityDate: daysFromNow(0),
+      nextActionDate: daysFromNow(2),
+      accountId: accAuto.id,
+      opportunityId: oppMap['OPP-2026-001'] ?? null,
+      ownerId: sato?.id ?? null,
+    },
+  ];
+
+  for (const act of extraActivities) {
+    const exists = await prisma.activity.findFirst({
+      where: { subject: act.subject, accountId: act.accountId },
+      select: { id: true },
+    });
+    if (!exists) {
+      await prisma.activity.create({
+        data: {
+          ...act,
+          status: 'COMPLETED',
+        },
+      });
+    }
+  }
 }
 
 main()
