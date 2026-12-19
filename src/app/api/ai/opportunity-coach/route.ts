@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSessionUser } from '@/lib/auth';
-import { formatCurrency, getDealTypeMeta, getStageMeta } from '@/lib/constants';
+import {
+  formatCurrency,
+  getBusinessCategoryMeta,
+  getDealTypeMeta,
+  getSalesTypeMeta,
+  getStageMeta,
+} from '@/lib/constants';
 import { extractGeminiText, getFastThinkingConfig, getGeminiModel } from '@/lib/gemini';
 
 export async function POST(request: NextRequest) {
@@ -41,11 +47,13 @@ export async function POST(request: NextRequest) {
   }).length;
 
   const stageMeta = getStageMeta(opp.stage);
+  const catMeta = getBusinessCategoryMeta(opp.businessCategory);
   const dealMeta = getDealTypeMeta(opp.dealType);
+  const salesMeta = getSalesTypeMeta(opp.salesType);
 
   const fallback = {
     mode: 'analytics' as const,
-    diagnosis: `「${opp.name}」（${dealMeta.label} / ${stageMeta.label}・確度${opp.probability}% / ${formatCurrency(
+    diagnosis: `「${opp.name}」（${catMeta.label} / ${dealMeta.label} / ${salesMeta.label}・${stageMeta.label} 確度${opp.probability}%・${formatCurrency(
       opp.amount
     )}）は、${
       opp.activities.length > 0
@@ -65,7 +73,9 @@ export async function POST(request: NextRequest) {
         : `決裁者・キーマン（${
             opp.account.contacts.find((c) => c.isKeyPerson)?.lastName || '責任者'
           }様）が社内稟議を通しやすいよう、投資対効果（ROI）と他社導入事例を添付する。`,
-      opp.account.parentAccount
+      opp.businessCategory === 'PRODUCT_SALES'
+        ? '製品単体の提案に加え、導入支援や年間保守サポートをセット提案することで競合との差別化とLTV最大化を図る。'
+        : opp.account.parentAccount
         ? `親グループ「${opp.account.parentAccount.name}」との取引実績を活かし、グループ標準採用としてのボリュームメリットを訴求する。`
         : '初回受注後の保守・アップセルまで見据えた段階導入プランを併記し、初期導入ハードルを下げる。',
     ],
@@ -96,7 +106,9 @@ ${JSON.stringify({
   name: opp.name,
   account: opp.account.name,
   parentAccount: opp.account.parentAccount?.name,
+  businessCategory: catMeta.label,
   dealType: dealMeta.label,
+  salesType: salesMeta.label,
   stage: stageMeta.label,
   probability: opp.probability,
   amount: opp.amount,

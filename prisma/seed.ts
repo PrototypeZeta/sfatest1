@@ -55,6 +55,27 @@ async function main() {
         annualVolume: 45000,
       },
     });
+    // Backfill 3-axis classification (businessCategory & salesType) on seeded demo records
+    await prisma.opportunity.updateMany({
+      where: { code: 'OPP-2026-001', businessCategory: 'PRODUCT_SALES', salesType: 'NEW_BUSINESS' },
+      data: { businessCategory: 'PRODUCT_SALES', salesType: 'EXISTING_EXPANSION' },
+    });
+    await prisma.opportunity.updateMany({
+      where: { code: 'OPP-2026-002', businessCategory: 'PRODUCT_SALES', salesType: 'NEW_BUSINESS' },
+      data: { businessCategory: 'SERVICE', salesType: 'EXISTING_EXPANSION' },
+    });
+    await prisma.opportunity.updateMany({
+      where: { code: 'OPP-2026-003', businessCategory: 'PRODUCT_SALES', salesType: 'NEW_BUSINESS' },
+      data: { businessCategory: 'MAINTENANCE', salesType: 'RENEWAL' },
+    });
+    await prisma.opportunity.updateMany({
+      where: { code: 'OPP-2026-004', businessCategory: 'PRODUCT_SALES', salesType: 'NEW_BUSINESS' },
+      data: { businessCategory: 'PRODUCT_SALES', salesType: 'EXISTING_EXPANSION' },
+    });
+    await prisma.opportunity.updateMany({
+      where: { code: 'OPP-2026-005', businessCategory: 'PRODUCT_SALES', salesType: 'NEW_BUSINESS' },
+      data: { businessCategory: 'CUSTOM_DEV', salesType: 'NEW_BUSINESS' },
+    });
     console.log(`Database already has ${existingUsers} users. Applied non-destructive backfill.`);
     return;
   }
@@ -337,6 +358,12 @@ async function main() {
       name: '次世代EV制御プラットフォーム向けパワーユニット採用案件',
       accountId: apexAuto.id,
       ownerId: sato.id,
+      businessCategory: 'PRODUCT_SALES',
+      dealType: 'MASS_PRODUCTION',
+      salesType: 'EXISTING_EXPANSION',
+      monthlyVisitTarget: 4,
+      massProdStartMonth: '2027-04',
+      annualVolume: 120000,
       stage: 'NEGOTIATION',
       probability: 80,
       amount: 18500000,
@@ -355,6 +382,10 @@ async function main() {
       name: 'グループ横断 営業・調達データ統合基盤の刷新',
       accountId: apexHoldings.id,
       ownerId: tanaka.id,
+      businessCategory: 'SERVICE',
+      dealType: 'SPOT',
+      salesType: 'EXISTING_EXPANSION',
+      monthlyVisitTarget: 2,
       stage: 'PROPOSAL',
       probability: 55,
       amount: 24000000,
@@ -373,6 +404,10 @@ async function main() {
       name: 'クラウド基盤監視・保守パッケージ年間契約',
       accountId: novaTech.id,
       ownerId: sato.id,
+      businessCategory: 'MAINTENANCE',
+      dealType: 'RECURRING',
+      salesType: 'RENEWAL',
+      monthlyVisitTarget: 1,
       stage: 'CLOSED_WON',
       probability: 100,
       amount: 7200000,
@@ -389,6 +424,12 @@ async function main() {
       name: '系統用蓄電所向け高耐久ユニット第2期納入',
       accountId: horizonEnergy.id,
       ownerId: suzuki.id,
+      businessCategory: 'PRODUCT_SALES',
+      dealType: 'MASS_PRODUCTION',
+      salesType: 'EXISTING_EXPANSION',
+      monthlyVisitTarget: 2,
+      massProdStartMonth: '2027-09',
+      annualVolume: 45000,
       stage: 'DISCOVERY',
       probability: 30,
       amount: 15000000,
@@ -407,6 +448,9 @@ async function main() {
       name: '自動倉庫ロボット制御システム連携案件',
       accountId: kantoLogistics.id,
       ownerId: tanaka.id,
+      businessCategory: 'CUSTOM_DEV',
+      dealType: 'SPOT',
+      salesType: 'NEW_BUSINESS',
       stage: 'QUALIFICATION',
       probability: 15,
       amount: 9500000,

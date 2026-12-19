@@ -50,7 +50,9 @@ export async function PATCH(
     where: { id },
     data: {
       ...(body.name !== undefined ? { name: body.name } : {}),
+      ...(body.businessCategory !== undefined ? { businessCategory: body.businessCategory } : {}),
       ...(body.dealType !== undefined ? { dealType: body.dealType } : {}),
+      ...(body.salesType !== undefined ? { salesType: body.salesType } : {}),
       ...(body.stage !== undefined ? { stage: body.stage } : {}),
       ...(probability !== undefined ? { probability } : {}),
       ...(body.amount !== undefined ? { amount: Number(body.amount) } : {}),

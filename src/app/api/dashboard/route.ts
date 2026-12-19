@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { OPPORTUNITY_STAGES } from '@/lib/constants';
+import { BUSINESS_CATEGORIES, OPPORTUNITY_STAGES, SALES_TYPES } from '@/lib/constants';
 
 export async function GET() {
   const [opportunities, leads, accountsCount, activities, users] = await Promise.all([
@@ -46,6 +46,33 @@ export async function GET() {
     };
   });
 
+  const categorySummary = BUSINESS_CATEGORIES.map((cat) => {
+    const openItems = openOpps.filter((o) => o.businessCategory === cat.key);
+    const wonItems = wonOpps.filter((o) => o.businessCategory === cat.key);
+    return {
+      key: cat.key,
+      label: cat.label,
+      shortLabel: cat.shortLabel,
+      color: cat.color,
+      count: openItems.length,
+      openAmount: openItems.reduce((sum, o) => sum + o.amount, 0),
+      wonAmount: wonItems.reduce((sum, o) => sum + o.amount, 0),
+    };
+  });
+
+  const salesTypeSummary = SALES_TYPES.map((st) => {
+    const openItems = openOpps.filter((o) => o.salesType === st.key);
+    const wonItems = wonOpps.filter((o) => o.salesType === st.key);
+    return {
+      key: st.key,
+      label: st.label,
+      color: st.color,
+      count: openItems.length,
+      openAmount: openItems.reduce((sum, o) => sum + o.amount, 0),
+      wonAmount: wonItems.reduce((sum, o) => sum + o.amount, 0),
+    };
+  });
+
   const repSummary = users.map((u) => {
     const repOpps = opportunities.filter((o) => o.ownerId === u.id);
     const repOpenAmount = repOpps
@@ -76,6 +103,8 @@ export async function GET() {
       accountsCount,
     },
     stageSummary,
+    categorySummary,
+    salesTypeSummary,
     repSummary,
     recentActivities: activities,
     topOpportunities: openOpps.sort((a, b) => b.amount - a.amount).slice(0, 5),

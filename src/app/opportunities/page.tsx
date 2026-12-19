@@ -16,10 +16,14 @@ import {
 import { Modal } from '@/components/Modal';
 import {
   OPPORTUNITY_STAGES,
+  BUSINESS_CATEGORIES,
   DEAL_TYPES,
+  SALES_TYPES,
   formatCurrency,
   formatDate,
+  getBusinessCategoryMeta,
   getDealTypeMeta,
+  getSalesTypeMeta,
   getStageMeta,
 } from '@/lib/constants';
 
@@ -27,7 +31,9 @@ interface Opportunity {
   id: string;
   code: string;
   name: string;
+  businessCategory: string;
   dealType: string;
+  salesType: string;
   stage: string;
   probability: number;
   amount: number;
@@ -53,7 +59,9 @@ export default function OpportunitiesPage() {
   const [accounts, setAccounts] = useState<OptionItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [dealTypeFilter, setDealTypeFilter] = useState('ALL');
+  const [salesTypeFilter, setSalesTypeFilter] = useState('ALL');
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -62,7 +70,9 @@ export default function OpportunitiesPage() {
     name: '',
     accountId: '',
     ownerId: '',
+    businessCategory: 'PRODUCT_SALES',
     dealType: 'SPOT',
+    salesType: 'NEW_BUSINESS',
     stage: 'QUALIFICATION',
     amount: '',
     closeDate: '',
@@ -78,7 +88,9 @@ export default function OpportunitiesPage() {
   const loadData = useCallback(async () => {
     const params = new URLSearchParams();
     if (search.trim()) params.set('q', search.trim());
+    if (categoryFilter !== 'ALL') params.set('businessCategory', categoryFilter);
     if (dealTypeFilter !== 'ALL') params.set('dealType', dealTypeFilter);
+    if (salesTypeFilter !== 'ALL') params.set('salesType', salesTypeFilter);
     const [oppRes, accRes, usrRes] = await Promise.all([
       fetch(`/api/opportunities?${params.toString()}`),
       fetch('/api/accounts'),
@@ -87,7 +99,7 @@ export default function OpportunitiesPage() {
     if (oppRes.ok) setOpps(await oppRes.json());
     if (accRes.ok) setAccounts(await accRes.json());
     if (usrRes.ok) setUsers(await usrRes.json());
-  }, [search, dealTypeFilter]);
+  }, [search, categoryFilter, dealTypeFilter, salesTypeFilter]);
 
   useEffect(() => {
     loadData();
@@ -106,7 +118,9 @@ export default function OpportunitiesPage() {
         name: '',
         accountId: '',
         ownerId: '',
+        businessCategory: 'PRODUCT_SALES',
         dealType: 'SPOT',
+        salesType: 'NEW_BUSINESS',
         stage: 'QUALIFICATION',
         amount: '',
         closeDate: '',
@@ -148,7 +162,9 @@ export default function OpportunitiesPage() {
     const headers = [
       '商談番号',
       '商談名',
-      '案件区分',
+      '事業・商材区分',
+      '取引形態',
+      '新規・既存区分',
       '取引先',
       'ステージ',
       '確度(%)',
@@ -161,7 +177,9 @@ export default function OpportunitiesPage() {
     const rows = opps.map((o) => [
       o.code,
       `"${o.name.replace(/"/g, '""')}"`,
+      getBusinessCategoryMeta(o.businessCategory).label,
       getDealTypeMeta(o.dealType).label,
+      getSalesTypeMeta(o.salesType).label,
       `"${o.account.name.replace(/"/g, '""')}"`,
       getStageMeta(o.stage).label,
       o.probability,
@@ -181,13 +199,16 @@ export default function OpportunitiesPage() {
     URL.revokeObjectURL(url);
   };
 
+  const hasActiveFilters =
+    categoryFilter !== 'ALL' || dealTypeFilter !== 'ALL' || salesTypeFilter !== 'ALL' || search.trim() !== '';
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900">商談パイプライン</h1>
           <p className="text-sm text-slate-500">
-            単発・量産化・継続の案件区分、月間目標訪問回数、ステージ進捗を一元管理
+            事業区分（製販・サービス・保守等）× 取引形態 × 新規/既存の3軸とステージ進捗を一元管理
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -210,63 +231,110 @@ export default function OpportunitiesPage() {
         </div>
       </div>
 
-      {/* Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex rounded-lg bg-slate-100 p-1">
-            <button
-              type="button"
-              onClick={() => setViewMode('kanban')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                viewMode === 'kanban'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              カンバン
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('list')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                viewMode === 'list'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <List className="h-3.5 w-3.5" />
-              一覧テーブル
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1">
-            {[{ key: 'ALL', label: '全区分' }, ...DEAL_TYPES].map((dt) => (
+      {/* Controls & 3-Axis Filters */}
+      <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg bg-slate-100 p-1">
               <button
-                key={dt.key}
                 type="button"
-                onClick={() => setDealTypeFilter(dt.key)}
-                className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                  dealTypeFilter === dt.key
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                onClick={() => setViewMode('kanban')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  viewMode === 'kanban'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {dt.label}
+                <LayoutGrid className="h-3.5 w-3.5" />
+                カンバン
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  viewMode === 'list'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <List className="h-3.5 w-3.5" />
+                一覧テーブル
+              </button>
+            </div>
+
+            <select
+              value={dealTypeFilter}
+              onChange={(e) => setDealTypeFilter(e.target.value)}
+              aria-label="取引形態で絞り込み"
+              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-[#0b5cab] focus:outline-none"
+            >
+              <option value="ALL">取引形態: すべて</option>
+              {DEAL_TYPES.map((dt) => (
+                <option key={dt.key} value={dt.key}>
+                  {dt.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={salesTypeFilter}
+              onChange={(e) => setSalesTypeFilter(e.target.value)}
+              aria-label="新規・既存で絞り込み"
+              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-[#0b5cab] focus:outline-none"
+            >
+              <option value="ALL">新規/既存: すべて</option>
+              {SALES_TYPES.map((st) => (
+                <option key={st.key} value={st.key}>
+                  {st.label}
+                </option>
+              ))}
+            </select>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCategoryFilter('ALL');
+                  setDealTypeFilter('ALL');
+                  setSalesTypeFilter('ALL');
+                  setSearch('');
+                }}
+                className="text-xs font-medium text-slate-500 hover:text-[#0b5cab]"
+              >
+                条件クリア
+              </button>
+            )}
+          </div>
+
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="商談名・取引先で検索"
+              className="w-full rounded-lg border border-slate-200 py-1.5 pl-9 pr-3 text-sm focus:border-[#0b5cab] focus:outline-none"
+            />
           </div>
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="商談名・取引先で検索"
-            className="w-full rounded-lg border border-slate-200 py-1.5 pl-9 pr-3 text-sm focus:border-[#0b5cab] focus:outline-none"
-          />
+        {/* Axis 1: Business Category Quick Filter Pills */}
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5">
+          <span className="mr-1 text-[11px] font-semibold text-slate-400">事業区分:</span>
+          {[{ key: 'ALL', shortLabel: 'すべて' }, ...BUSINESS_CATEGORIES].map((cat) => (
+            <button
+              key={cat.key}
+              type="button"
+              onClick={() => setCategoryFilter(cat.key)}
+              className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                categoryFilter === cat.key
+                  ? 'bg-[#0b5cab] text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {cat.shortLabel}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -301,7 +369,9 @@ export default function OpportunitiesPage() {
 
                 <div className="flex-1 space-y-2.5 min-h-[240px]">
                   {items.map((opp) => {
+                    const cat = getBusinessCategoryMeta(opp.businessCategory);
                     const dt = getDealTypeMeta(opp.dealType);
+                    const st = getSalesTypeMeta(opp.salesType);
                     return (
                       <div
                         key={opp.id}
@@ -309,12 +379,20 @@ export default function OpportunitiesPage() {
                         onDragStart={() => setDraggingId(opp.id)}
                         className="cursor-grab rounded-lg border border-slate-200 bg-white p-3.5 shadow-xs transition-shadow hover:shadow-md active:cursor-grabbing"
                       >
-                        <div className="flex items-center justify-between gap-1 text-[11px]">
-                          <span className={`rounded px-1.5 py-0.5 font-semibold ${dt.badgeClass}`}>
-                            {dt.label}
-                          </span>
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-600">
-                            Rank {opp.rank}
+                        <div className="flex items-start justify-between gap-1 text-[11px]">
+                          <div className="flex flex-wrap gap-1">
+                            <span className={`rounded px-1.5 py-0.5 font-semibold ${cat.badgeClass}`}>
+                              {cat.shortLabel}
+                            </span>
+                            <span className={`rounded px-1.5 py-0.5 font-semibold ${dt.badgeClass}`}>
+                              {dt.label}
+                            </span>
+                            <span className={`rounded px-1.5 py-0.5 font-medium ${st.badgeClass}`}>
+                              {st.label}
+                            </span>
+                          </div>
+                          <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-600">
+                            {opp.rank}
                           </span>
                         </div>
                         <Link
@@ -369,7 +447,7 @@ export default function OpportunitiesPage() {
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
                   <th className="px-4 py-3 font-medium">商談番号</th>
                   <th className="px-4 py-3 font-medium">商談名 / 取引先</th>
-                  <th className="px-4 py-3 font-medium">案件区分</th>
+                  <th className="px-4 py-3 font-medium">3軸分類（事業 / 形態 / 新規既存）</th>
                   <th className="px-4 py-3 font-medium">ステージ</th>
                   <th className="px-4 py-3 font-medium text-right">月間目標訪問</th>
                   <th className="px-4 py-3 font-medium text-right">見込金額</th>
@@ -380,7 +458,9 @@ export default function OpportunitiesPage() {
               <tbody className="divide-y divide-slate-100">
                 {opps.map((opp) => {
                   const st = getStageMeta(opp.stage);
+                  const cat = getBusinessCategoryMeta(opp.businessCategory);
                   const dt = getDealTypeMeta(opp.dealType);
+                  const sales = getSalesTypeMeta(opp.salesType);
                   return (
                     <tr key={opp.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3 whitespace-nowrap font-mono text-xs text-slate-500">
@@ -395,10 +475,18 @@ export default function OpportunitiesPage() {
                         </Link>
                         <div className="text-xs text-slate-500">{opp.account.name}</div>
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <span className={`rounded px-2 py-0.5 text-xs font-semibold ${dt.badgeClass}`}>
-                          {dt.label}
-                        </span>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap gap-1">
+                          <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${cat.badgeClass}`}>
+                            {cat.shortLabel}
+                          </span>
+                          <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${dt.badgeClass}`}>
+                            {dt.label}
+                          </span>
+                          <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${sales.badgeClass}`}>
+                            {sales.label}
+                          </span>
+                        </div>
                         {opp.dealType === 'MASS_PRODUCTION' && opp.massProdStartMonth && (
                           <div className="mt-0.5 text-[11px] text-slate-400">
                             量産: {opp.massProdStartMonth}
@@ -452,7 +540,7 @@ export default function OpportunitiesPage() {
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
               />
             </div>
-            <div>
+            <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-medium text-slate-700">取引先 *</label>
               <select
                 required
@@ -468,20 +556,59 @@ export default function OpportunitiesPage() {
                 ))}
               </select>
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">案件区分 *</label>
-              <select
-                value={form.dealType}
-                onChange={(e) => setForm({ ...form, dealType: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
-              >
-                {DEAL_TYPES.map((d) => (
-                  <option key={d.key} value={d.key}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
+
+            {/* 3-Axis Classification */}
+            <div className="sm:col-span-2 grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  事業・商材区分 *
+                </label>
+                <select
+                  value={form.businessCategory}
+                  onChange={(e) => setForm({ ...form, businessCategory: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
+                >
+                  {BUSINESS_CATEGORIES.map((c) => (
+                    <option key={c.key} value={c.key}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  取引・収益形態 *
+                </label>
+                <select
+                  value={form.dealType}
+                  onChange={(e) => setForm({ ...form, dealType: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
+                >
+                  {DEAL_TYPES.map((d) => (
+                    <option key={d.key} value={d.key}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  新規 / 既存区分 *
+                </label>
+                <select
+                  value={form.salesType}
+                  onChange={(e) => setForm({ ...form, salesType: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm focus:border-[#0b5cab] focus:outline-none"
+                >
+                  {SALES_TYPES.map((s) => (
+                    <option key={s.key} value={s.key}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
+
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">ステージ</label>
               <select

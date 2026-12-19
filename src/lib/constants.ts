@@ -7,10 +7,69 @@ export const OPPORTUNITY_STAGES = [
   { key: 'CLOSED_LOST', label: '失注', probability: 0, color: '#dc2626' },
 ] as const;
 
+export const BUSINESS_CATEGORIES = [
+  {
+    key: 'PRODUCT_SALES',
+    label: '製品販売（製販）',
+    shortLabel: '製販',
+    color: '#0b5cab',
+    badgeClass: 'bg-blue-50 text-[#0b5cab] border border-blue-200',
+  },
+  {
+    key: 'CUSTOM_DEV',
+    label: '受託・カスタム開発',
+    shortLabel: '受託開発',
+    color: '#7c3aed',
+    badgeClass: 'bg-violet-50 text-violet-700 border border-violet-200',
+  },
+  {
+    key: 'SERVICE',
+    label: 'サービス・導入支援',
+    shortLabel: 'サービス',
+    color: '#0284c7',
+    badgeClass: 'bg-sky-50 text-sky-700 border border-sky-200',
+  },
+  {
+    key: 'MAINTENANCE',
+    label: '保守・サポート',
+    shortLabel: '保守',
+    color: '#0d9488',
+    badgeClass: 'bg-teal-50 text-teal-700 border border-teal-200',
+  },
+  {
+    key: 'SUBSCRIPTION',
+    label: 'ライセンス・SaaS',
+    shortLabel: 'SaaS',
+    color: '#d97706',
+    badgeClass: 'bg-amber-50 text-amber-700 border border-amber-200',
+  },
+] as const;
+
 export const DEAL_TYPES = [
   { key: 'SPOT', label: '単発案件', badgeClass: 'bg-slate-100 text-slate-700' },
   { key: 'MASS_PRODUCTION', label: '量産化案件', badgeClass: 'bg-indigo-50 text-indigo-700' },
   { key: 'RECURRING', label: '継続・契約案件', badgeClass: 'bg-teal-50 text-teal-700' },
+] as const;
+
+export const SALES_TYPES = [
+  {
+    key: 'NEW_BUSINESS',
+    label: '新規開拓',
+    color: '#059669',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+  },
+  {
+    key: 'EXISTING_EXPANSION',
+    label: '既存拡販',
+    color: '#4f46e5',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border border-indigo-200',
+  },
+  {
+    key: 'RENEWAL',
+    label: '契約更新',
+    color: '#64748b',
+    badgeClass: 'bg-slate-100 text-slate-700 border border-slate-200',
+  },
 ] as const;
 
 export const LEAD_STATUSES = [
@@ -55,6 +114,12 @@ export function getStageMeta(stage: string) {
   );
 }
 
+export function getBusinessCategoryMeta(category?: string | null) {
+  return (
+    BUSINESS_CATEGORIES.find((c) => c.key === category) ?? BUSINESS_CATEGORIES[0]
+  );
+}
+
 export function getDealTypeMeta(dealType?: string | null) {
   return (
     DEAL_TYPES.find((d) => d.key === dealType) ?? {
@@ -62,6 +127,12 @@ export function getDealTypeMeta(dealType?: string | null) {
       label: '単発案件',
       badgeClass: 'bg-slate-100 text-slate-700',
     }
+  );
+}
+
+export function getSalesTypeMeta(salesType?: string | null) {
+  return (
+    SALES_TYPES.find((s) => s.key === salesType) ?? SALES_TYPES[0]
   );
 }
 

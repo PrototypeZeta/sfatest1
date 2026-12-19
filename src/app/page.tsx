@@ -14,6 +14,8 @@ import {
   formatCurrency,
   formatDate,
   getActivityTypeLabel,
+  getBusinessCategoryMeta,
+  getSalesTypeMeta,
   getStageMeta,
 } from '@/lib/constants';
 import { useI18n } from '@/lib/i18n';
@@ -33,6 +35,23 @@ interface DashboardData {
     color: string;
     count: number;
     amount: number;
+  }>;
+  categorySummary?: Array<{
+    key: string;
+    label: string;
+    shortLabel: string;
+    color: string;
+    count: number;
+    openAmount: number;
+    wonAmount: number;
+  }>;
+  salesTypeSummary?: Array<{
+    key: string;
+    label: string;
+    color: string;
+    count: number;
+    openAmount: number;
+    wonAmount: number;
   }>;
   repSummary: Array<{
     id: string;
@@ -56,6 +75,8 @@ interface DashboardData {
     id: string;
     code: string;
     name: string;
+    businessCategory?: string;
+    salesType?: string;
     stage: string;
     probability: number;
     amount: number;
@@ -94,6 +115,16 @@ export default function DashboardPage() {
   }
 
   const maxStageAmount = Math.max(...data.stageSummary.map((s) => s.amount), 1);
+  const categorySummary = data.categorySummary || [];
+  const salesTypeSummary = data.salesTypeSummary || [];
+  const totalOpenForCat = Math.max(
+    categorySummary.reduce((sum, c) => sum + c.openAmount, 0),
+    1
+  );
+  const totalOpenForSales = Math.max(
+    salesTypeSummary.reduce((sum, s) => sum + s.openAmount, 0),
+    1
+  );
 
   return (
     <div className="space-y-6">
@@ -171,6 +202,99 @@ export default function DashboardPage() {
           <p className="mt-1 text-xs text-slate-500">商談化待ちリードと登録取引先</p>
         </div>
       </div>
+
+      {/* Category & New/Existing Breakdown Row */}
+      {categorySummary.length > 0 && (
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+          <section className="xl:col-span-7 rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  事業・商材区分別 パイプライン構成（進行中）
+                </h2>
+                <p className="text-xs text-slate-400">製販・受託開発・サービス・保守・SaaS別の内訳</p>
+              </div>
+              <Link href="/opportunities" className="text-xs font-medium text-[#0b5cab] hover:underline">
+                絞り込む
+              </Link>
+            </div>
+            <div className="space-y-3">
+              {categorySummary.map((cat) => {
+                const share = Math.round((cat.openAmount / totalOpenForCat) * 100);
+                const widthPct = cat.openAmount > 0 ? Math.max(share, 4) : 0;
+                return (
+                  <div key={cat.key}>
+                    <div className="mb-1 flex items-center justify-between text-xs">
+                      <span className="font-medium text-slate-700">
+                        {cat.label}{' '}
+                        <span className="ml-1 text-slate-400">
+                          ({cat.count}件{cat.openAmount > 0 ? ` / ${share}%` : ''})
+                        </span>
+                      </span>
+                      <span className="font-semibold text-slate-900">
+                        {formatCurrency(cat.openAmount)}
+                        {cat.wonAmount > 0 && (
+                          <span className="ml-2 text-[11px] font-medium text-emerald-600">
+                            受注 {formatCurrency(cat.wonAmount)}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{ width: `${widthPct}%`, backgroundColor: cat.color }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="xl:col-span-5 rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">新規 / 既存拡販 / 契約更新</h2>
+                <p className="text-xs text-slate-400">営業区分ごとの進行中・受注バランス</p>
+              </div>
+              <Link href="/insights" className="text-xs font-medium text-[#0b5cab] hover:underline">
+                AI拡販分析へ
+              </Link>
+            </div>
+            <div className="space-y-3.5">
+              {salesTypeSummary.map((st) => {
+                const share = Math.round((st.openAmount / totalOpenForSales) * 100);
+                const widthPct = st.openAmount > 0 ? Math.max(share, 4) : 0;
+                return (
+                  <div key={st.key} className="rounded-lg border border-slate-100 bg-slate-50/70 p-3">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-800">
+                        {st.label}{' '}
+                        <span className="font-normal text-slate-400">({st.count}件)</span>
+                      </span>
+                      <span className="font-bold text-slate-900">
+                        {formatCurrency(st.openAmount)}
+                      </span>
+                    </div>
+                    <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200/80">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{ width: `${widthPct}%`, backgroundColor: st.color }}
+                      />
+                    </div>
+                    {st.wonAmount > 0 && (
+                      <div className="mt-1.5 text-right text-[11px] font-medium text-emerald-700">
+                        受注済: {formatCurrency(st.wonAmount)}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      )}
 
       {/* Middle Grid: Stage Breakdown & Rep Activity */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
@@ -273,16 +397,28 @@ export default function DashboardPage() {
               <tbody className="divide-y divide-slate-100">
                 {data.topOpportunities.map((opp) => {
                   const st = getStageMeta(opp.stage);
+                  const cat = getBusinessCategoryMeta(opp.businessCategory);
+                  const sales = getSalesTypeMeta(opp.salesType);
                   return (
                     <tr key={opp.id} className="hover:bg-slate-50/70">
                       <td className="py-2.5 pr-3">
-                        <Link
-                          href={`/opportunities/${opp.id}`}
-                          className="font-medium text-slate-900 hover:text-[#0b5cab]"
-                        >
-                          {opp.name}
-                        </Link>
-                        <div className="text-xs text-slate-500">{opp.account.name}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Link
+                            href={`/opportunities/${opp.id}`}
+                            className="font-medium text-slate-900 hover:text-[#0b5cab]"
+                          >
+                            {opp.name}
+                          </Link>
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                          <span>{opp.account.name}</span>
+                          <span className={`rounded px-1.5 py-0.2 text-[10px] font-semibold ${cat.badgeClass}`}>
+                            {cat.shortLabel}
+                          </span>
+                          <span className={`rounded px-1.5 py-0.2 text-[10px] font-medium ${sales.badgeClass}`}>
+                            {sales.label}
+                          </span>
+                        </div>
                       </td>
                       <td className="py-2.5">
                         <span

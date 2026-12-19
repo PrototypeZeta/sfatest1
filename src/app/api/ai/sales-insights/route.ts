@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { canDeleteRecords, getSessionUser } from '@/lib/auth';
-import { formatCurrency, getDealTypeMeta, getStageMeta } from '@/lib/constants';
+import {
+  formatCurrency,
+  getBusinessCategoryMeta,
+  getDealTypeMeta,
+  getSalesTypeMeta,
+  getStageMeta,
+} from '@/lib/constants';
 import { extractGeminiText, getFastThinkingConfig, getGeminiModel } from '@/lib/gemini';
 
 interface InsightCard {
@@ -175,14 +181,36 @@ function buildHeuristicInsights(
     });
   }
 
-  // 3. Won customer upsell
+  // 3. Cross-category expansion (Product Sales -> Service / Maintenance)
+  const serviceAccounts = new Set(
+    snap.opportunities
+      .filter((o) => o.businessCategory === 'SERVICE' || o.businessCategory === 'MAINTENANCE')
+      .map((o) => o.accountId)
+  );
+  const productOnlyOpps = snap.openOpps.filter(
+    (o) => o.businessCategory === 'PRODUCT_SALES' && !serviceAccounts.has(o.accountId)
+  );
+  if (productOnlyOpps.length > 0) {
+    const po = productOnlyOpps[0];
+    expansionOpportunities.push({
+      title: `製販→サービス/保守へのクロスセル：${po.account.name}`,
+      category: 'EXPANSION',
+      impactLabel: `本体 ${formatCurrency(po.amount)}＋保守上乗せ`,
+      detail: `${po.account.name} では製品販売（製販）案件「${po.name}」が進行中ですが、導入支援・年間保守サポート案件が未提案です。製品導入と同時提案することでストック収益と顧客囲い込みを同時に実現できます。`,
+      action: `本体見積りの提案に合わせ、初年度導入支援・予防保守パッケージのオプション見積りを併記する。`,
+      opportunityId: po.id,
+      accountId: po.accountId,
+    });
+  }
+
+  // 4. Won customer upsell
   if (snap.wonOpps.length > 0) {
     const w = snap.wonOpps[0];
     expansionOpportunities.push({
       title: `既存受注顧客へのアップセル：${w.account.name}`,
       category: 'EXPANSION',
       impactLabel: `既存受注 ${formatCurrency(w.amount)}`,
-      detail: `「${w.name}」（${getDealTypeMeta(w.dealType).label}）で受注実績があり信頼関係が構築済みです。保守・周辺モジュール・別部門展開の追加提案が最も低い獲得コストで収益を伸ばせます。`,
+      detail: `「${w.name}」（${getBusinessCategoryMeta(w.businessCategory).label} / ${getDealTypeMeta(w.dealType).label}）で受注実績があり信頼関係が構築済みです。保守・周辺モジュール・別部門展開の追加提案が最も低い獲得コストで収益を伸ばせます。`,
       action: `オンボーディング定着確認のタイミングで、上位プランや関連製品の追加提案MTGを設定する。`,
       opportunityId: w.id,
       accountId: w.accountId,
@@ -348,7 +376,9 @@ async function generateGeminiInsights(
       accountId: o.accountId,
       accountName: o.account.name,
       parentAccountName: o.account.parentAccount?.name || null,
-      dealType: o.dealType,
+      businessCategory: getBusinessCategoryMeta(o.businessCategory).label,
+      dealType: getDealTypeMeta(o.dealType).label,
+      salesType: getSalesTypeMeta(o.salesType).label,
       stage: o.stage,
       probability: o.probability,
       amount: o.amount,
@@ -385,7 +415,7 @@ async function generateGeminiInsights(
 
   const prompt = `あなたはBtoB製造業・エンタープライズ営業のトップ営業戦略コンサルタントAIです。
 以下のSFA実データをもとに、営業マネージャー・経営陣向けの「拡販への糸口」と「収益向上のための攻略ポイント」を具体的なJSON形式で出力してください。
-実データに存在する取引先名・商談名・金額・担当者名・IDを必ず根拠として引用してください。
+実データに存在する取引先名・商談名・金額・担当者名・ID・事業区分（製販/サービス/保守等）を必ず根拠として引用してください。
 
 【SFA実データ】
 ${contextJson}
@@ -467,7 +497,9 @@ async function generateFastGeminiAnswer(
     opportunities: snap.openOpps.slice(0, 12).map((o) => ({
       name: o.name,
       account: o.account.name,
-      dealType: o.dealType,
+      businessCategory: getBusinessCategoryMeta(o.businessCategory).label,
+      dealType: getDealTypeMeta(o.dealType).label,
+      salesType: getSalesTypeMeta(o.salesType).label,
       stage: o.stage,
       probability: o.probability,
       amount: o.amount,

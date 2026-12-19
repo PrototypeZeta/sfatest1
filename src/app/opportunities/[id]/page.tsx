@@ -19,13 +19,17 @@ import { AttachmentPanel, AttachmentItem } from '@/components/AttachmentPanel';
 import { useAuth } from '@/components/AuthContext';
 import {
   OPPORTUNITY_STAGES,
+  BUSINESS_CATEGORIES,
   DEAL_TYPES,
+  SALES_TYPES,
   ACTIVITY_TYPES,
   formatCurrency,
   formatDate,
   getActivityTypeLabel,
+  getBusinessCategoryMeta,
   getDealTypeMeta,
   getQuoteStatusLabel,
+  getSalesTypeMeta,
 } from '@/lib/constants';
 
 interface CoachAdvice {
@@ -40,7 +44,9 @@ interface OppDetail {
   id: string;
   code: string;
   name: string;
+  businessCategory: string;
   dealType: string;
+  salesType: string;
   stage: string;
   probability: number;
   amount: number;
@@ -85,7 +91,9 @@ export default function OpportunityDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [editForm, setEditForm] = useState({
     name: '',
+    businessCategory: 'PRODUCT_SALES',
     dealType: 'SPOT',
+    salesType: 'NEW_BUSINESS',
     amount: '',
     probability: '',
     rank: 'B',
@@ -132,7 +140,9 @@ export default function OpportunityDetailPage() {
       setOpp(data);
       setEditForm({
         name: data.name,
+        businessCategory: data.businessCategory || 'PRODUCT_SALES',
         dealType: data.dealType || 'SPOT',
+        salesType: data.salesType || 'NEW_BUSINESS',
         amount: String(data.amount),
         probability: String(data.probability),
         rank: data.rank,
@@ -237,7 +247,9 @@ export default function OpportunityDetailPage() {
   }
 
   const currentStageIndex = OPPORTUNITY_STAGES.findIndex((s) => s.key === opp.stage);
+  const catMeta = getBusinessCategoryMeta(opp.businessCategory);
   const dealMeta = getDealTypeMeta(opp.dealType);
+  const salesMeta = getSalesTypeMeta(opp.salesType);
 
   // Calculate this month's visit/online meetings count vs monthlyVisitTarget
   const now = new Date();
@@ -290,16 +302,22 @@ export default function OpportunityDetailPage() {
               <Briefcase className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span className="font-mono text-xs text-slate-400">{opp.code}</span>
+                <span className={`rounded px-2 py-0.5 text-xs font-semibold ${catMeta.badgeClass}`}>
+                  {catMeta.label}
+                </span>
                 <span className={`rounded px-2 py-0.5 text-xs font-semibold ${dealMeta.badgeClass}`}>
                   {dealMeta.label}
+                </span>
+                <span className={`rounded px-2 py-0.5 text-xs font-medium ${salesMeta.badgeClass}`}>
+                  {salesMeta.label}
                 </span>
                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700">
                   Rank {opp.rank}
                 </span>
               </div>
-              <h1 className="mt-0.5 text-xl font-bold text-slate-900">{opp.name}</h1>
+              <h1 className="mt-1 text-xl font-bold text-slate-900">{opp.name}</h1>
               <Link
                 href={`/accounts/${opp.account.id}`}
                 className="text-sm font-medium text-[#0b5cab] hover:underline"
@@ -436,8 +454,16 @@ export default function OpportunityDetailPage() {
             <h2 className="mb-3 text-sm font-semibold text-slate-900">商談詳細情報</h2>
             <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 text-sm">
               <div>
-                <dt className="text-xs text-slate-400">案件区分</dt>
+                <dt className="text-xs text-slate-400">事業・商材区分</dt>
+                <dd className="mt-0.5 font-medium text-slate-800">{catMeta.label}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-400">取引・収益形態</dt>
                 <dd className="mt-0.5 font-medium text-slate-800">{dealMeta.label}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-400">新規 / 既存区分</dt>
+                <dd className="mt-0.5 font-medium text-slate-800">{salesMeta.label}</dd>
               </div>
               <div>
                 <dt className="text-xs text-slate-400">月間目標訪問回数</dt>
@@ -670,21 +696,59 @@ export default function OpportunityDetailPage() {
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">案件区分</label>
-              <select
-                value={editForm.dealType}
-                onChange={(e) => setEditForm({ ...editForm, dealType: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              >
-                {DEAL_TYPES.map((d) => (
-                  <option key={d.key} value={d.key}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
+            {/* 3-Axis Classification */}
+            <div className="sm:col-span-2 grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  事業・商材区分
+                </label>
+                <select
+                  value={editForm.businessCategory}
+                  onChange={(e) => setEditForm({ ...editForm, businessCategory: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm"
+                >
+                  {BUSINESS_CATEGORIES.map((c) => (
+                    <option key={c.key} value={c.key}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  取引・収益形態
+                </label>
+                <select
+                  value={editForm.dealType}
+                  onChange={(e) => setEditForm({ ...editForm, dealType: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm"
+                >
+                  {DEAL_TYPES.map((d) => (
+                    <option key={d.key} value={d.key}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  新規 / 既存区分
+                </label>
+                <select
+                  value={editForm.salesType}
+                  onChange={(e) => setEditForm({ ...editForm, salesType: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm"
+                >
+                  {SALES_TYPES.map((s) => (
+                    <option key={s.key} value={s.key}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
-            <div>
+
+            <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-medium text-slate-700">
                 月間目標訪問回数（回/月）
               </label>

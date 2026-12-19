@@ -5,12 +5,16 @@ import { getStageMeta } from '@/lib/constants';
 export async function GET(request: NextRequest) {
   const q = request.nextUrl.searchParams.get('q')?.trim();
   const stage = request.nextUrl.searchParams.get('stage');
+  const businessCategory = request.nextUrl.searchParams.get('businessCategory');
   const dealType = request.nextUrl.searchParams.get('dealType');
+  const salesType = request.nextUrl.searchParams.get('salesType');
 
   const opportunities = await prisma.opportunity.findMany({
     where: {
       ...(stage && stage !== 'ALL' ? { stage } : {}),
+      ...(businessCategory && businessCategory !== 'ALL' ? { businessCategory } : {}),
       ...(dealType && dealType !== 'ALL' ? { dealType } : {}),
+      ...(salesType && salesType !== 'ALL' ? { salesType } : {}),
       ...(q
         ? {
             OR: [
@@ -45,7 +49,9 @@ export async function POST(request: NextRequest) {
       name: body.name,
       accountId: body.accountId,
       ownerId: body.ownerId || null,
+      businessCategory: body.businessCategory || 'PRODUCT_SALES',
       dealType: body.dealType || 'SPOT',
+      salesType: body.salesType || 'NEW_BUSINESS',
       stage,
       probability:
         body.probability !== undefined && body.probability !== ''
