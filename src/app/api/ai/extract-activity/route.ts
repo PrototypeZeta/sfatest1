@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import mammoth from 'mammoth';
+import * as XLSX from 'xlsx';
 import { prisma } from '@/lib/prisma';
 
 interface ExtractedActivity {
@@ -223,6 +224,25 @@ export async function POST(request: NextRequest) {
       if (lower.endsWith('.docx')) {
         const result = await mammoth.extractRawText({ buffer });
         rawText = result.value || '';
+      } else if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
+        const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: true });
+        const lines: string[] = [];
+        for (const sheetName of workbook.SheetNames) {
+          const sheet = workbook.Sheets[sheetName];
+          const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: false });
+          for (const row of rows) {
+            const cells = (row || [])
+              .map((c) => (c === null || c === undefined ? '' : String(c).trim()))
+              .filter(Boolean);
+            if (cells.length === 0) continue;
+            if (cells.length === 2) {
+              lines.push(`${cells[0]}: ${cells[1]}`);
+            } else {
+              lines.push(cells.join(' '));
+            }
+          }
+        }
+        rawText = lines.join('\n');
       } else {
         rawText = buffer.toString('utf8');
       }

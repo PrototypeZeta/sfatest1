@@ -12,6 +12,7 @@ import {
   Trash2,
   Paperclip,
   Target,
+  Sparkles,
 } from 'lucide-react';
 import { Modal } from '@/components/Modal';
 import { AttachmentPanel, AttachmentItem } from '@/components/AttachmentPanel';
@@ -26,6 +27,14 @@ import {
   getDealTypeMeta,
   getQuoteStatusLabel,
 } from '@/lib/constants';
+
+interface CoachAdvice {
+  mode: 'gemini' | 'analytics';
+  diagnosis: string;
+  winningPoints: string[];
+  objectionHandling: Array<{ objection: string; response: string }>;
+  nextBestAction: string;
+}
 
 interface OppDetail {
   id: string;
@@ -71,6 +80,8 @@ export default function OpportunityDetailPage() {
   const router = useRouter();
   const { canDelete } = useAuth();
   const [opp, setOpp] = useState<OppDetail | null>(null);
+  const [coach, setCoach] = useState<CoachAdvice | null>(null);
+  const [coachLoading, setCoachLoading] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editForm, setEditForm] = useState({
     name: '',
@@ -95,6 +106,23 @@ export default function OpportunityDetailPage() {
   });
   const [actFiles, setActFiles] = useState<File[]>([]);
   const [savingAct, setSavingAct] = useState(false);
+
+  const runCoach = async () => {
+    if (!params?.id) return;
+    setCoachLoading(true);
+    try {
+      const res = await fetch('/api/ai/opportunity-coach', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ opportunityId: params.id }),
+      });
+      if (res.ok) {
+        setCoach(await res.json());
+      }
+    } finally {
+      setCoachLoading(false);
+    }
+  };
 
   const loadOpp = useCallback(async () => {
     if (!params?.id) return;
@@ -346,6 +374,64 @@ export default function OpportunityDetailPage() {
       {/* 2-Column Body */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-7 space-y-6">
+          {/* AI Winning Coach Panel */}
+          <section className="rounded-xl border border-sky-200 bg-gradient-to-br from-white to-sky-50/50 p-5 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-[#0b5cab]" />
+                <h2 className="text-sm font-bold text-slate-900">この案件の AI 攻略アドバイス</h2>
+                {coach && (
+                  <span className="rounded border border-sky-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                    {coach.mode === 'gemini' ? 'Gemini AI' : 'Smart Coach'}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={coachLoading}
+                onClick={runCoach}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b5cab] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#084887] disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {coachLoading ? '分析中...' : coach ? '再分析する' : 'AI攻略アドバイスを生成'}
+              </button>
+            </div>
+
+            {!coach ? (
+              <p className="text-xs text-slate-500">
+                商談履歴・見積単価・競合情報・目標訪問回数をもとに、受注確度を上げる攻略ポイントと想定反論への切り返しをAIが提案します。
+              </p>
+            ) : (
+              <div className="space-y-3 pt-1 text-xs">
+                <div className="rounded-lg bg-white p-3 border border-slate-200/80 text-slate-700 leading-relaxed">
+                  <div className="font-bold text-slate-900 mb-1">現状診断</div>
+                  {coach.diagnosis}
+                </div>
+                <div className="rounded-lg bg-white p-3 border border-slate-200/80 space-y-1.5">
+                  <div className="font-bold text-slate-900">受注に向けた攻略ポイント</div>
+                  <ul className="list-disc pl-4 space-y-1 text-slate-700">
+                    {coach.winningPoints.map((pt, i) => (
+                      <li key={i}>{pt}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="rounded-lg bg-white p-3 border border-slate-200/80 space-y-2">
+                  <div className="font-bold text-slate-900">想定される反論と切り返し案</div>
+                  {coach.objectionHandling.map((oh, i) => (
+                    <div key={i} className="rounded bg-slate-50 p-2">
+                      <div className="font-semibold text-rose-700">{oh.objection}</div>
+                      <div className="mt-0.5 text-slate-700">→ {oh.response}</div>
+                    </div>
+                  ))}
+                </div>
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-emerald-900">
+                  <span className="font-bold">今週の次の一手：</span>
+                  {coach.nextBestAction}
+                </div>
+              </div>
+            )}
+          </section>
+
           <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
             <h2 className="mb-3 text-sm font-semibold text-slate-900">商談詳細情報</h2>
             <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 text-sm">

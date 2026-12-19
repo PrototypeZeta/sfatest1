@@ -464,10 +464,10 @@ export default function ActivitiesPage() {
                 </button>
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-white border border-sky-300 px-2.5 py-1 text-xs font-medium text-[#0b5cab] hover:bg-sky-50">
                   <FileUp className="h-3.5 w-3.5" />
-                  {aiFileName ? aiFileName : 'ファイル選択 (.docx / .txt / .md)'}
+                  {aiFileName ? aiFileName : 'ファイル選択 (.docx / .xlsx / .txt)'}
                   <input
                     type="file"
-                    accept=".docx,.txt,.md"
+                    accept=".docx,.xlsx,.xls,.txt,.md"
                     onChange={handleAiFileUpload}
                     className="hidden"
                   />
@@ -480,7 +480,7 @@ export default function ActivitiesPage() {
                 rows={3}
                 value={aiText}
                 onChange={(e) => setAiText(e.target.value)}
-                placeholder="議事録・商談メモを貼り付けるか、右上のボタンから Word(.docx) / テキストファイルをアップロードしてください..."
+                placeholder="議事録・商談メモを貼り付けるか、右上のボタンから Word(.docx) / Excel(.xlsx) / テキストファイルをアップロードしてください..."
                 className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0b5cab] focus:outline-none"
               />
               <button

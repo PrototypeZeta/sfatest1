@@ -20,6 +20,7 @@ import {
   TrendingUp,
   LogOut,
   Globe,
+  Sparkles,
 } from 'lucide-react';
 import { useAuth } from './AuthContext';
 import { useI18n } from '@/lib/i18n';
@@ -44,7 +45,7 @@ interface SearchResult {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, loading, canManageUsers, logout } = useAuth();
+  const { user, loading, canDelete, canManageUsers, logout } = useAuth();
   const { locale, setLocale, t } = useI18n();
 
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -98,6 +99,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const navItems = [
     { href: '/', label: t('nav.dashboard'), icon: LayoutDashboard },
+    ...(canDelete ? [{ href: '/insights', label: t('nav.insights'), icon: Sparkles }] : []),
     { href: '/leads', label: t('nav.leads'), icon: UserPlus },
     { href: '/accounts', label: t('nav.accounts'), icon: Building2 },
     { href: '/contacts', label: t('nav.contacts'), icon: Users },
