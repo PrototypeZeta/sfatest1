@@ -215,3 +215,9 @@ model QuoteItem {
   targetPrice Float?
   subtotal    Float    @default(0)
 }
+
+model AiInsightCache {
+  key       String   @id
+  payload   String
+  updatedAt DateTime @updatedAt
+}

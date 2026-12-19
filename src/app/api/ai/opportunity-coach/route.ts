@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSessionUser } from '@/lib/auth';
 import { formatCurrency, getDealTypeMeta, getStageMeta } from '@/lib/constants';
+import { extractGeminiText, getFastThinkingConfig, getGeminiModel } from '@/lib/gemini';
 
 export async function POST(request: NextRequest) {
   const session = await getSessionUser();
@@ -87,7 +88,7 @@ export async function POST(request: NextRequest) {
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (apiKey) {
-    const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+    const model = getGeminiModel();
     const prompt = `あなたはトップBtoB営業コーチAIです。以下の商談データから、この案件を受注するための実践的な攻略アドバイスをJSONで出力してください。
 
 【商談データ】
@@ -142,13 +143,14 @@ ${JSON.stringify({
             generationConfig: {
               responseMimeType: 'application/json',
               temperature: 0.25,
+              thinkingConfig: getFastThinkingConfig(model),
             },
           }),
         }
       );
       if (res.ok) {
         const data = await res.json();
-        const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        const raw = extractGeminiText(data);
         if (raw) {
           const parsed = JSON.parse(raw);
           return NextResponse.json({

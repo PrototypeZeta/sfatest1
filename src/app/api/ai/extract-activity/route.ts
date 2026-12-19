@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import mammoth from 'mammoth';
 import * as XLSX from 'xlsx';
 import { prisma } from '@/lib/prisma';
+import { extractGeminiText, getFastThinkingConfig, getGeminiModel } from '@/lib/gemini';
 
 interface ExtractedActivity {
   type: 'VISIT' | 'ONLINE' | 'CALL' | 'EMAIL' | 'TASK';
@@ -164,7 +165,7 @@ ${opportunities.map((o) => `- id: "${o.id}", accountId: "${o.accountId}", name: 
 【商談議事録・メモ】
 ${text.slice(0, 12000)}`;
 
-  const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+  const model = getGeminiModel();
 
   try {
     const res = await fetch(
@@ -177,13 +178,14 @@ ${text.slice(0, 12000)}`;
           generationConfig: {
             responseMimeType: 'application/json',
             temperature: 0.1,
+            thinkingConfig: getFastThinkingConfig(model),
           },
         }),
       }
     );
     if (!res.ok) return null;
     const data = await res.json();
-    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const raw = extractGeminiText(data);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return {

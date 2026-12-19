@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { canDeleteRecords, getSessionUser } from '@/lib/auth';
 import { formatCurrency, getDealTypeMeta, getStageMeta } from '@/lib/constants';
+import { extractGeminiText, getFastThinkingConfig, getGeminiModel } from '@/lib/gemini';
 
 interface InsightCard {
   title: string;
@@ -338,7 +339,7 @@ async function generateGeminiInsights(
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return null;
 
-  const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+  const model = getGeminiModel();
   const contextJson = JSON.stringify({
     metrics: fallback.metrics,
     opportunities: snap.openOpps.map((o) => ({
@@ -417,13 +418,14 @@ ${question ? `【マネージャーからの具体的な質問】\n${question}\n
           generationConfig: {
             responseMimeType: 'application/json',
             temperature: 0.25,
+            thinkingConfig: getFastThinkingConfig(model),
           },
         }),
       }
     );
     if (!res.ok) return null;
     const data = await res.json();
-    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const raw = extractGeminiText(data);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
 
@@ -451,6 +453,102 @@ ${question ? `【マネージャーからの具体的な質問】\n${question}\n
   }
 }
 
+async function generateFastGeminiAnswer(
+  snap: Awaited<ReturnType<typeof gatherSalesSnapshot>>,
+  fallback: SalesInsightsPayload,
+  question: string
+): Promise<string | null> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+
+  const model = getGeminiModel();
+  const compactData = JSON.stringify({
+    metrics: fallback.metrics,
+    opportunities: snap.openOpps.slice(0, 12).map((o) => ({
+      name: o.name,
+      account: o.account.name,
+      dealType: o.dealType,
+      stage: o.stage,
+      probability: o.probability,
+      amount: o.amount,
+      monthlyVisitTarget: o.monthlyVisitTarget,
+      competitor: o.competitor,
+      nextStep: o.nextStep,
+      owner: o.owner?.name || null,
+    })),
+    underVisited: snap.underVisitedOpps.slice(0, 5).map((u) => ({
+      name: u.opp.name,
+      account: u.opp.account.name,
+      visits: `${u.visitsThisMonth}/${u.target}`,
+      amount: u.opp.amount,
+    })),
+  });
+
+  const prompt = `あなたはBtoB営業戦略コンサルタントAIです。以下のSFA実データをもとに、マネージャーの質問へ簡潔かつ具体的に（箇条書きを活用し300〜500文字程度で）回答してください。
+
+【SFA実データ】
+${compactData}
+
+【質問】
+${question}`;
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.25,
+            thinkingConfig: getFastThinkingConfig(model),
+          },
+        }),
+      }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    return extractGeminiText(data);
+  } catch {
+    return null;
+  }
+}
+
+const CACHE_KEY = 'sales-insights';
+
+export async function GET() {
+  const session = await getSessionUser();
+  if (!session || !canDeleteRecords(session.role)) {
+    return NextResponse.json(
+      { error: 'この分析機能は管理者・マネージャー権限が必要です' },
+      { status: 403 }
+    );
+  }
+
+  // Fast path: return cached snapshot immediately
+  const cached = await prisma.aiInsightCache.findUnique({ where: { key: CACHE_KEY } });
+  if (cached) {
+    try {
+      const parsed = JSON.parse(cached.payload) as SalesInsightsPayload;
+      return NextResponse.json({ ...parsed, cached: true });
+    } catch {
+      // ignore corrupted cache and regenerate
+    }
+  }
+
+  // First-ever load: return fast local analytics snapshot immediately without blocking on LLM
+  const snap = await gatherSalesSnapshot();
+  const initial = buildHeuristicInsights(snap);
+  await prisma.aiInsightCache.upsert({
+    where: { key: CACHE_KEY },
+    create: { key: CACHE_KEY, payload: JSON.stringify(initial) },
+    update: { payload: JSON.stringify(initial) },
+  });
+
+  return NextResponse.json({ ...initial, cached: false });
+}
+
 export async function POST(request: NextRequest) {
   const session = await getSessionUser();
   if (!session || !canDeleteRecords(session.role)) {
@@ -461,11 +559,29 @@ export async function POST(request: NextRequest) {
   }
 
   const body = await request.json().catch(() => ({}));
-  const question = typeof body.question === 'string' ? body.question : undefined;
+  const question = typeof body.question === 'string' && body.question.trim() ? body.question.trim() : undefined;
 
   const snap = await gatherSalesSnapshot();
   const fallback = buildHeuristicInsights(snap, question);
-  const geminiResult = await generateGeminiInsights(snap, fallback, question);
 
-  return NextResponse.json(geminiResult ?? fallback);
+  // Question-only fast path: answer the question without regenerating the entire report
+  if (question) {
+    const geminiAnswer = await generateFastGeminiAnswer(snap, fallback, question);
+    return NextResponse.json({
+      mode: geminiAnswer ? 'gemini' : 'analytics',
+      answer: geminiAnswer ?? fallback.answer,
+    });
+  }
+
+  // Explicit full refresh: run Gemini (if configured) and persist to DB cache
+  const geminiResult = await generateGeminiInsights(snap, fallback);
+  const finalPayload = geminiResult ?? fallback;
+
+  await prisma.aiInsightCache.upsert({
+    where: { key: CACHE_KEY },
+    create: { key: CACHE_KEY, payload: JSON.stringify(finalPayload) },
+    update: { payload: JSON.stringify(finalPayload) },
+  });
+
+  return NextResponse.json({ ...finalPayload, cached: false });
 }

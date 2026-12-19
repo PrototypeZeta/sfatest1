@@ -61,41 +61,91 @@ const PRESET_QUESTIONS = [
   '今月の目標訪問回数が未達でフォローが必要な重点案件を教えて',
 ];
 
+const SESSION_CACHE_KEY = 'zeta_sfa_sales_insights_v1';
+
 export default function InsightsPage() {
   const { canDelete } = useAuth(); // ADMIN or MANAGER
   const [data, setData] = useState<SalesInsightsPayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [question, setQuestion] = useState('');
+  const [answer, setAnswer] = useState<string>('');
   const [asking, setAsking] = useState(false);
 
-  const runAnalysis = useCallback(async (q?: string) => {
-    if (q) {
-      setAsking(true);
-    } else {
-      setLoading(true);
+  const loadCached = useCallback(async () => {
+    // Show browser-cached snapshot immediately if present
+    try {
+      const saved = sessionStorage.getItem(SESSION_CACHE_KEY);
+      if (saved) {
+        setData(JSON.parse(saved));
+        setLoading(false);
+      }
+    } catch {
+      // ignore storage errors
     }
+
+    try {
+      const res = await fetch('/api/ai/sales-insights', { method: 'GET' });
+      if (res.ok) {
+        const json = await res.json();
+        setData(json);
+        try {
+          sessionStorage.setItem(SESSION_CACHE_KEY, JSON.stringify(json));
+        } catch {
+          // ignore
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const runRefresh = useCallback(async () => {
+    setRefreshing(true);
     try {
       const res = await fetch('/api/ai/sales-insights', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(q ? { question: q } : {}),
+        body: JSON.stringify({}),
       });
       if (res.ok) {
-        setData(await res.json());
+        const json = await res.json();
+        setData(json);
+        try {
+          sessionStorage.setItem(SESSION_CACHE_KEY, JSON.stringify(json));
+        } catch {
+          // ignore
+        }
       }
     } finally {
-      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  const runQuestion = useCallback(async (q: string) => {
+    setAsking(true);
+    try {
+      const res = await fetch('/api/ai/sales-insights', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: q }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.answer) setAnswer(json.answer);
+      }
+    } finally {
       setAsking(false);
     }
   }, []);
 
   useEffect(() => {
     if (canDelete) {
-      runAnalysis();
+      loadCached();
     } else {
       setLoading(false);
     }
-  }, [canDelete, runAnalysis]);
+  }, [canDelete, loadCached]);
 
   if (!canDelete) {
     return (
@@ -109,15 +159,24 @@ export default function InsightsPage() {
   const handleAsk = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!question.trim()) return;
-    await runAnalysis(question.trim());
+    await runQuestion(question.trim());
   };
+
+  const formattedUpdatedAt = data?.generatedAt
+    ? new Date(data.generatedAt).toLocaleString('ja-JP', {
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null;
 
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-bold tracking-tight text-slate-900">
               AI 拡販・収益向上インサイト
             </h1>
@@ -126,19 +185,22 @@ export default function InsightsPage() {
                 {data.mode === 'gemini' ? 'Gemini AI Engine' : 'Real-Time Analytics Engine'}
               </span>
             )}
+            {formattedUpdatedAt && (
+              <span className="text-xs text-slate-400">最終分析: {formattedUpdatedAt}</span>
+            )}
           </div>
           <p className="text-sm text-slate-500">
-            全社の商談・取引先階層・目標訪問回数・見積単価ギャップをAIが横断分析し、拡販の糸口と収益攻略ポイントを提示
+            保存済みの最新レポートを即座に表示します。最新商談を反映したいときは右のボタンからAI再分析を実行してください
           </p>
         </div>
         <button
           type="button"
-          disabled={loading || asking}
-          onClick={() => runAnalysis()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-50"
+          disabled={loading || refreshing}
+          onClick={runRefresh}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b5cab] px-3.5 py-2 text-sm font-medium text-white shadow-xs hover:bg-[#084887] disabled:opacity-50"
         >
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-          最新データで再分析
+          <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+          {refreshing ? 'AI再分析中...' : '最新データでAI再分析'}
         </button>
       </div>
 
@@ -208,7 +270,7 @@ export default function InsightsPage() {
                   disabled={asking}
                   onClick={() => {
                     setQuestion(pq);
-                    runAnalysis(pq);
+                    runQuestion(pq);
                   }}
                   className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-700 transition-colors hover:border-[#0b5cab] hover:bg-blue-50 hover:text-[#0b5cab]"
                 >
@@ -234,9 +296,9 @@ export default function InsightsPage() {
               </button>
             </form>
 
-            {data.answer && (
+            {answer && (
               <div className="rounded-lg border border-sky-200 bg-sky-50/50 p-4 text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
-                {data.answer}
+                {answer}
               </div>
             )}
           </section>
