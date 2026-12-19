@@ -19,6 +19,7 @@ import {
   ChevronDown,
   ChevronRight,
   Plus,
+  GripVertical,
 } from 'lucide-react';
 import { Modal } from '@/components/Modal';
 import { AttachmentPanel, AttachmentItem } from '@/components/AttachmentPanel';
@@ -124,6 +125,12 @@ export default function AccountDetailPage() {
     'opportunities' | 'contacts' | 'activities' | 'quotes' | 'attachments'
   >('opportunities');
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
+  const [dragItem, setDragItem] = useState<{
+    type: 'opp' | 'folder';
+    id: string;
+    currentParentId: string | null;
+  } | null>(null);
+  const [dragOverTarget, setDragOverTarget] = useState<string | null>(null); // folderId or '__ROOT__'
   const [editOpen, setEditOpen] = useState(false);
 
   // Folder create / edit modal state
@@ -292,13 +299,103 @@ export default function AccountDetailPage() {
   };
 
   const handleMoveOppFolder = async (oppId: string, nextFolderId: string) => {
+    const targetId = nextFolderId || null;
+    setAccount((prev) =>
+      prev
+        ? {
+            ...prev,
+            opportunities: prev.opportunities.map((o) =>
+              o.id === oppId ? { ...o, projectId: targetId } : o
+            ),
+          }
+        : prev
+    );
     const res = await fetch(`/api/opportunities/${oppId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ projectId: nextFolderId || null }),
+      body: JSON.stringify({ projectId: targetId }),
     });
     if (res.ok) {
       loadAccount();
+    } else {
+      loadAccount();
+    }
+  };
+
+  const handleMoveFolderParent = async (folderId: string, nextParentId: string | null) => {
+    setAccount((prev) =>
+      prev
+        ? {
+            ...prev,
+            projects: prev.projects.map((p) =>
+              p.id === folderId ? { ...p, parentProjectId: nextParentId } : p
+            ),
+          }
+        : prev
+    );
+    const res = await fetch(`/api/projects/${folderId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parentProjectId: nextParentId }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      alert(err.error || 'フォルダの移動に失敗しました');
+    }
+    loadAccount();
+  };
+
+  const isDescendantFolder = (folderId: string, possibleAncestorId: string): boolean => {
+    if (!account) return false;
+    const byId = new Map(account.projects.map((p) => [p.id, p]));
+    const visited = new Set<string>();
+    let cur: string | null | undefined = folderId;
+    while (cur && !visited.has(cur)) {
+      if (cur === possibleAncestorId) return true;
+      visited.add(cur);
+      cur = byId.get(cur)?.parentProjectId ?? null;
+    }
+    return false;
+  };
+
+  const canDropOnFolder = (targetFolderId: string): boolean => {
+    if (!dragItem) return false;
+    if (dragItem.currentParentId === targetFolderId) return false;
+    if (dragItem.type === 'folder') {
+      if (dragItem.id === targetFolderId) return false;
+      if (isDescendantFolder(targetFolderId, dragItem.id)) return false;
+    }
+    return true;
+  };
+
+  const canDropOnRoot = (): boolean => {
+    if (!dragItem) return false;
+    return dragItem.currentParentId !== null;
+  };
+
+  const handleDropOnTarget = async (targetFolderId: string | null) => {
+    const item = dragItem;
+    setDragItem(null);
+    setDragOverTarget(null);
+    if (!item) return;
+
+    if (targetFolderId !== null) {
+      // Auto-expand destination folder so user sees the moved item immediately
+      setCollapsedIds((prev) => {
+        if (!prev.has(targetFolderId)) return prev;
+        const next = new Set(prev);
+        next.delete(targetFolderId);
+        return next;
+      });
+    }
+
+    if (item.type === 'opp') {
+      if (item.currentParentId === targetFolderId) return;
+      await handleMoveOppFolder(item.id, targetFolderId ?? '');
+    } else {
+      if (item.id === targetFolderId || item.currentParentId === targetFolderId) return;
+      if (targetFolderId && isDescendantFolder(targetFolderId, item.id)) return;
+      await handleMoveFolderParent(item.id, targetFolderId);
     }
   };
 
@@ -361,32 +458,53 @@ export default function AccountDetailPage() {
     const cat = getBusinessCategoryMeta(opp.businessCategory);
     const dt = getDealTypeMeta(opp.dealType);
     const sales = getSalesTypeMeta(opp.salesType);
+    const isDraggingThis = dragItem?.type === 'opp' && dragItem.id === opp.id;
     return (
       <div
         key={opp.id}
-        className="flex flex-wrap items-center justify-between gap-2 py-2.5 px-3 hover:bg-slate-50/80 rounded-lg transition-colors"
+        draggable
+        onDragStart={(e) => {
+          e.stopPropagation();
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', `opp:${opp.id}`);
+          setDragItem({ type: 'opp', id: opp.id, currentParentId: opp.projectId ?? null });
+        }}
+        onDragEnd={() => {
+          setDragItem(null);
+          setDragOverTarget(null);
+        }}
+        className={`flex flex-wrap items-center justify-between gap-2 py-2.5 px-3 hover:bg-slate-50/80 rounded-lg transition-all cursor-grab active:cursor-grabbing ${
+          isDraggingThis ? 'opacity-40 ring-1 ring-sky-300 bg-sky-50/40' : ''
+        }`}
       >
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${cat.badgeClass}`}>
-              {cat.shortLabel}
-            </span>
-            <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${dt.badgeClass}`}>
-              {dt.label}
-            </span>
-            <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${sales.badgeClass}`}>
-              {sales.label}
-            </span>
-            <Link
-              href={`/opportunities/${opp.id}`}
-              className="text-sm font-medium text-slate-900 hover:text-[#0b5cab]"
-            >
-              {opp.name}
-            </Link>
-          </div>
-          <div className="mt-0.5 text-xs text-slate-400">
-            {opp.code} ・ 完了予定 {formatDate(opp.closeDate)}
-            {opp.owner ? ` ・ 担当: ${opp.owner.name}` : ''}
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <GripVertical
+            className="h-4 w-4 shrink-0 text-slate-300 hover:text-slate-500"
+            aria-hidden="true"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${cat.badgeClass}`}>
+                {cat.shortLabel}
+              </span>
+              <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${dt.badgeClass}`}>
+                {dt.label}
+              </span>
+              <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${sales.badgeClass}`}>
+                {sales.label}
+              </span>
+              <Link
+                href={`/opportunities/${opp.id}`}
+                draggable={false}
+                className="text-sm font-medium text-slate-900 hover:text-[#0b5cab]"
+              >
+                {opp.name}
+              </Link>
+            </div>
+            <div className="mt-0.5 text-xs text-slate-400">
+              {opp.code} ・ 完了予定 {formatDate(opp.closeDate)}
+              {opp.owner ? ` ・ 担当: ${opp.owner.name}` : ''}
+            </div>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -394,6 +512,7 @@ export default function AccountDetailPage() {
             <select
               value={opp.projectId ?? ''}
               onChange={(e) => handleMoveOppFolder(opp.id, e.target.value)}
+              onMouseDown={(e) => e.stopPropagation()}
               title="所属フォルダを移動"
               className="max-w-[160px] rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:border-slate-300 focus:border-[#0b5cab] focus:outline-none"
             >
@@ -423,23 +542,74 @@ export default function AccountDetailPage() {
     const { folder, depth, directOpportunities, children, totalAmount, totalDealCount } = node;
     const isCollapsed = collapsedIds.has(folder.id);
     const pStatus = getProjectStatusMeta(folder.status);
+    const isDraggingThis = dragItem?.type === 'folder' && dragItem.id === folder.id;
+    const canDropHere = canDropOnFolder(folder.id);
+    const isOverHere = dragOverTarget === folder.id && canDropHere;
 
     return (
       <div
         key={folder.id}
-        className={`rounded-xl border overflow-hidden ${
-          depth === 0
+        onDragOver={(e) => {
+          if (!canDropHere) return;
+          e.preventDefault();
+          e.stopPropagation();
+          e.dataTransfer.dropEffect = 'move';
+          if (dragOverTarget !== folder.id) {
+            setDragOverTarget(folder.id);
+          }
+        }}
+        onDragLeave={(e) => {
+          e.stopPropagation();
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+            if (dragOverTarget === folder.id) {
+              setDragOverTarget(null);
+            }
+          }
+        }}
+        onDrop={(e) => {
+          if (!canDropHere) return;
+          e.preventDefault();
+          e.stopPropagation();
+          handleDropOnTarget(folder.id);
+        }}
+        className={`rounded-xl border overflow-hidden transition-all ${
+          isOverHere
+            ? 'border-[#0b5cab] ring-2 ring-[#0b5cab]/50 bg-sky-50/70 shadow-sm'
+            : depth === 0
             ? 'border-sky-200/80 bg-white shadow-xs'
             : 'border-slate-200/90 bg-slate-50/40'
-        }`}
+        } ${isDraggingThis ? 'opacity-45' : ''}`}
       >
-        {/* Folder Header */}
+        {/* Folder Header (draggable to nest/re-parent folder) */}
         <div
-          className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 ${
-            depth === 0 ? 'bg-sky-50/50' : 'bg-slate-100/60'
+          draggable
+          onDragStart={(e) => {
+            e.stopPropagation();
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', `folder:${folder.id}`);
+            setDragItem({
+              type: 'folder',
+              id: folder.id,
+              currentParentId: folder.parentProjectId ?? null,
+            });
+          }}
+          onDragEnd={() => {
+            setDragItem(null);
+            setDragOverTarget(null);
+          }}
+          className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 cursor-grab active:cursor-grabbing ${
+            isOverHere
+              ? 'bg-sky-100/80'
+              : depth === 0
+              ? 'bg-sky-50/50'
+              : 'bg-slate-100/60'
           } ${!isCollapsed ? 'border-b border-slate-100' : ''}`}
         >
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+            <GripVertical
+              className="h-4 w-4 shrink-0 text-slate-300 hover:text-slate-500"
+              aria-hidden="true"
+            />
             <button
               type="button"
               onClick={() => toggleCollapse(folder.id)}
@@ -470,6 +640,11 @@ export default function AccountDetailPage() {
                   </span>
                   {folder.targetPeriod && (
                     <span className="text-[11px] text-slate-500">{folder.targetPeriod}</span>
+                  )}
+                  {isOverHere && (
+                    <span className="rounded-full bg-[#0b5cab] px-2 py-0.5 text-[10px] font-semibold text-white">
+                      ここにドロップして移動
+                    </span>
                   )}
                 </div>
                 {folder.description && !isCollapsed && (
@@ -541,7 +716,7 @@ export default function AccountDetailPage() {
 
             {directOpportunities.length === 0 && children.length === 0 && (
               <p className="px-3 py-1.5 text-xs text-slate-400">
-                このフォルダは空です（「＋ サブフォルダ」または「＋ 商談」から追加できます）
+                このフォルダは空です（商談やフォルダをここにドラッグ＆ドロップ、または上のボタンから追加できます）
               </p>
             )}
           </div>
@@ -696,7 +871,7 @@ export default function AccountDetailPage() {
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-slate-500">
-                  必要な取引先だけフォルダ（多階層可）で整理できます。フォルダを使わず商談をそのまま並べることも可能です。
+                  必要な取引先だけフォルダ（多階層可）で整理できます。商談やフォルダはドラッグ＆ドロップ（またはプルダウン）で移動できます。
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -725,16 +900,66 @@ export default function AccountDetailPage() {
                 </div>
               )}
 
-              {/* Root / Folderless Opportunities */}
-              {rootOpps.length > 0 && (
+              {/* Root / Folderless Opportunities & Root Drop Zone */}
+              {(rootOpps.length > 0 || (folderTree.length > 0 && canDropOnRoot())) && (
                 folderTree.length > 0 ? (
-                  <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                    <div className="border-b border-slate-100 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-600">
-                      直下の商談（フォルダ外：{rootOpps.length}件）
+                  <div
+                    onDragOver={(e) => {
+                      if (!canDropOnRoot()) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragOverTarget !== '__ROOT__') {
+                        setDragOverTarget('__ROOT__');
+                      }
+                    }}
+                    onDragLeave={(e) => {
+                      e.stopPropagation();
+                      if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                        if (dragOverTarget === '__ROOT__') {
+                          setDragOverTarget(null);
+                        }
+                      }
+                    }}
+                    onDrop={(e) => {
+                      if (!canDropOnRoot()) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleDropOnTarget(null);
+                    }}
+                    className={`rounded-xl border transition-all overflow-hidden ${
+                      dragOverTarget === '__ROOT__' && canDropOnRoot()
+                        ? 'border-[#0b5cab] ring-2 ring-[#0b5cab]/50 bg-sky-50/70'
+                        : rootOpps.length === 0
+                        ? 'border-dashed border-sky-300 bg-sky-50/30'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <div
+                      className={`flex items-center justify-between border-b border-slate-100 px-4 py-2 text-xs font-semibold ${
+                        dragOverTarget === '__ROOT__' && canDropOnRoot()
+                          ? 'bg-sky-100/80 text-[#0b5cab]'
+                          : 'bg-slate-50 text-slate-600'
+                      }`}
+                    >
+                      <span>直下の商談（フォルダ外：{rootOpps.length}件）</span>
+                      {canDropOnRoot() && (
+                        <span className="rounded-full bg-[#0b5cab]/10 px-2 py-0.5 text-[10px] font-semibold text-[#0b5cab]">
+                          ここにドロップしてフォルダ外（最上位）へ移動
+                        </span>
+                      )}
                     </div>
-                    <div className="divide-y divide-slate-100 p-2">
-                      {rootOpps.map(renderOppRow)}
-                    </div>
+                    {rootOpps.length > 0 ? (
+                      <div className="divide-y divide-slate-100 p-2">
+                        {rootOpps.map(renderOppRow)}
+                      </div>
+                    ) : (
+                      <div className="px-4 py-4 text-center text-xs text-slate-500">
+                        {dragItem?.type === 'folder'
+                          ? 'ここにドロップすると最上位フォルダになります'
+                          : 'ここにドロップするとフォルダから取り出して取引先直下に配置します'}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white p-1">
